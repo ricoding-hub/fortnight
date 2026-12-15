@@ -152,9 +152,18 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
-            version="1.21.0"
+            version="1.22.0"
             date="15 dic 2026"
             current
+            notes={[
+              'Conecta Fortnight a Claude: desde Claude puedes preguntar por tus cuentas, saldos, fechas de corte y de pago',
+              'Tú eliges qué puede hacer: sólo leer, o leer y registrar. Viene en sólo lectura',
+              'Claude nunca ve tus credenciales de bancos ni tus notificaciones, y no puede cambiar tu perfil',
+            ]}
+          />
+          <VersionRow
+            version="1.21.0"
+            date="15 dic 2026"
             notes={[
               'Elige qué te avisamos, tipo por tipo: fecha límite de pago de tus tarjetas, fecha de corte, gastos fijos (renta, luz, agua, internet), suscripciones (Netflix, Spotify), día de cobro y préstamos',
               'Nuevo aviso el día que corta tu tarjeta. Viene apagado; actívalo en Perfil si te sirve',

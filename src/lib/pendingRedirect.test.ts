@@ -2,8 +2,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   destinoPendiente,
+  esIdDeAutorizacion,
+  guardarConsentimientoPendiente,
   guardarGrupoPendiente,
   guardarInvitacionPendiente,
+  olvidarConsentimientoPendiente,
   olvidarGrupoPendiente,
 } from './pendingRedirect'
 
@@ -42,5 +45,36 @@ describe('destinoPendiente', () => {
     guardarGrupoPendiente('grp', 1_000)
     destinoPendiente(2_000)
     expect(destinoPendiente(3_000)).toBe('/join/grp')
+  })
+})
+
+describe('consentimiento OAuth pendiente (MCP)', () => {
+  it('sólo acepta un authorization_id con forma de id', () => {
+    expect(esIdDeAutorizacion('auth_1234567890')).toBe(true)
+    expect(esIdDeAutorizacion('a1b2c3d4-e5f6-7890-abcd-ef1234567890')).toBe(true)
+    expect(esIdDeAutorizacion('corto')).toBe(false)
+    expect(esIdDeAutorizacion('../../evil')).toBe(false)
+    expect(esIdDeAutorizacion('https://evil.example/x')).toBe(false)
+    expect(esIdDeAutorizacion('x'.repeat(129))).toBe(false)
+    expect(esIdDeAutorizacion(null)).toBe(false)
+  })
+
+  it('un id inválido ni se guarda', () => {
+    guardarConsentimientoPendiente('//evil.example', 1_000)
+    expect(destinoPendiente(2_000)).toBeNull()
+  })
+
+  it('regresa a la pantalla de consentimiento y gana sobre las invitaciones', () => {
+    guardarGrupoPendiente('grp', 1_000)
+    guardarConsentimientoPendiente('auth_1234567890', 1_000)
+    expect(destinoPendiente(2_000)).toBe('/oauth/consent?authorization_id=auth_1234567890')
+    olvidarConsentimientoPendiente()
+    expect(destinoPendiente(2_000)).toBe('/join/grp')
+  })
+
+  it('vence a los 15 minutos: la solicitud de Supabase ya no serviría', () => {
+    guardarConsentimientoPendiente('auth_1234567890', 0)
+    expect(destinoPendiente(14 * 60_000)).toBe('/oauth/consent?authorization_id=auth_1234567890')
+    expect(destinoPendiente(16 * 60_000)).toBeNull()
   })
 })

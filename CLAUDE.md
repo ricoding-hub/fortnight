@@ -260,6 +260,21 @@ Interruptores por tipo en `user_config` (migración 043): `notif_tarjeta_pago`,
 `notif_tarjeta_corte`, `notif_gastos_fijos`, `notif_suscripciones`, `notif_payday`,
 `notif_prestamos` y `notif_email`. `notif_due_card` sólo queda como respaldo.
 
+## Servidor MCP
+
+`api/mcp.ts` (mcp-handler, Streamable HTTP sin estado) con OAuth 2.1 de Supabase;
+consentimiento en `/oauth/consent`. Detalle en `docs/mcp.md`. Reglas que no se
+negocian:
+
+- **Nunca service role** en `api/mcp.ts` ni `api/_lib/mcp/**`: token del usuario
+  y RLS. Una prueba lo revisa.
+- Sólo tokens con `client_id` y dirigidos a `/api/mcp` (`aud` o
+  `fortnight_recurso`), con conexión activa en `mcp_conexiones`. Nunca tokens de
+  la PWA.
+- Ninguna herramienta recibe `user_id`; las herramientas eligen columnas.
+- Lógica compartida PWA/servidor en `src/dominio/`: sin alias `@/`, imports
+  relativos con `.js`, sin DOM.
+
 ## Out of scope for V1
 
 These are explicitly NOT to be built without future user request:

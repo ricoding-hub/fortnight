@@ -14,6 +14,7 @@ import { AuthCallback } from '@/views/auth/AuthCallback'
 import { ForgotPassword } from '@/views/auth/ForgotPassword'
 import { ResetPassword } from '@/views/auth/ResetPassword'
 import { InviteRedirect } from '@/views/auth/InviteRedirect'
+import { ConsentimientoOAuth } from '@/views/auth/ConsentimientoOAuth'
 import { JoinGroup } from '@/views/auth/JoinGroup'
 import { Resumen } from '@/views/Resumen'
 import { CuentasLayout } from '@/views/Cuentas'
@@ -107,6 +108,9 @@ export default function App() {
           <Route path="/auth/forgot" element={<ForgotPassword />} />
           <Route path="/auth/reset" element={<ResetPassword />} />
           <Route path="/invite/:token" element={<InviteRedirect />} />
+          {/* Un cliente de IA pide conectarse (OAuth 2.1 de Supabase, MCP).
+              Fuera de ProtectedRoute: sin sesión guarda la solicitud y va a /login. */}
+          <Route path="/oauth/consent" element={<ConsentimientoOAuth />} />
           <Route path="/join/:code" element={<JoinGroup />} />
 
           <Route
