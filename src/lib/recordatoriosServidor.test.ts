@@ -3,7 +3,7 @@
  * lógica de la app: esto comprueba, día por día, que digan lo mismo.
  */
 import { describe, expect, it } from 'vitest'
-import { diasDeCobro, esDiaDeCobro, sumarDias, vencePor, vencenManana, type RecurrenteFila } from '../../api/_lib/recordatorios'
+import { cortaHoy, diasDeCobro, esDiaDeCobro, preferenciasDe, sumarDias, tipoDeRecurrente, vencePor, vencenManana, type RecurrenteFila } from '../../api/_lib/recordatorios'
 import { computePaydays, type PayFreq } from '@/lib/paydays'
 import { subscriptionDates } from '@/lib/calendar'
 import type { Subscription } from '@/types'
@@ -68,5 +68,33 @@ describe('día de cobro', () => {
         expect(diasDeCobro(ref, freq, 3, k), `${freq} desde ${ref} en ${k}`).toEqual(app)
       }
     }
+  })
+})
+
+describe('avisos por tipo', () => {
+  it('cada interruptor manda en su tipo; el corte viene apagado', () => {
+    expect(preferenciasDe({ notif_tarjeta_pago: true, notif_tarjeta_corte: false, notif_gastos_fijos: true, notif_suscripciones: false, notif_payday: true }))
+      .toMatchObject({ tarjetaPago: true, tarjetaCorte: false, gastosFijos: true, suscripciones: false, cobro: true })
+  })
+
+  it('sin la migración 043, «Pago próximo» decide por tarjetas, gastos fijos y suscripciones', () => {
+    expect(preferenciasDe({ notif_due_card: false, notif_payday: true })).toMatchObject({
+      tarjetaPago: false, gastosFijos: false, suscripciones: false, tarjetaCorte: false, cobro: true,
+    })
+    expect(preferenciasDe({ notif_due_card: true })).toMatchObject({ tarjetaPago: true, gastosFijos: true, suscripciones: true })
+  })
+
+  it('la renta y la luz son gastos fijos; Netflix es suscripción', () => {
+    expect(tipoDeRecurrente('fijo')).toBe('bill_due')
+    expect(tipoDeRecurrente('suscripcion')).toBe('subscription_due')
+    expect(tipoDeRecurrente(null)).toBe('subscription_due')
+  })
+
+  it('el corte cae en su día, recortado al largo del mes', () => {
+    expect(cortaHoy(15, '2026-12-15')).toBe(true)
+    expect(cortaHoy(15, '2026-12-16')).toBe(false)
+    expect(cortaHoy(31, '2027-02-28')).toBe(true)
+    expect(cortaHoy(30, '2027-02-28')).toBe(true)
+    expect(cortaHoy(null, '2026-12-15')).toBe(false)
   })
 })

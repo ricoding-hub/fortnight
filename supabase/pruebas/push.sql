@@ -29,4 +29,16 @@ $q$);
 select pg_temp.probar('el interruptor de préstamos existe y vale true', format($q$
   do $d$ begin if not (select notif_prestamos from public.user_config where user_id = %L) then raise exception 'apagado'; end if; end $d$
 $q$, current_setting('prueba.uid')));
+select pg_temp.probar('los avisos por tipo vienen con sus valores de entrada (corte apagado)', format($q$
+  do $d$ begin
+    if not exists (select 1 from public.user_config where user_id = %L
+                     and notif_tarjeta_pago and not notif_tarjeta_corte and notif_gastos_fijos and notif_suscripciones)
+    then raise exception 'valores de entrada'; end if;
+  end $d$
+$q$, current_setting('prueba.uid')));
+select pg_temp.probar('un aviso de suscripción y uno de corte se guardan', format($q$
+  insert into public.notifications (user_id, type, title, body, dedup_key) values
+    (%L, 'subscription_due', 'Mañana vence Netflix', '$219', 'sub:prueba'),
+    (%L, 'card_cut', 'Hoy corta Nu', 'x', 'corte:prueba')
+$q$, current_setting('prueba.uid'), current_setting('prueba.uid')));
 reset role;

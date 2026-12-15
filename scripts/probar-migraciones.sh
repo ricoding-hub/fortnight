@@ -171,7 +171,11 @@ nueva d
 for f in $(archivos | grep -v '/019_'); do correr d "$f" >/dev/null; done
 "${PSQL[@]}" -d d -f "$PRU/datos.sql" >/dev/null 2>&1
 espera "a la base le falta min_payment_pct (como en producción)" '[ "$("${PSQL[@]}" -d d -At -c "select count(*) from information_schema.columns where table_name = '"'"'accounts'"'"' and column_name = '"'"'min_payment_pct'"'"'")" = 0 ]'
+# Richy había apagado «Pago próximo»: los interruptores nuevos deben heredarlo.
+"${PSQL[@]}" -d d -c "update public.user_config set notif_due_card = false where user_id = '00000000-0000-0000-0000-0000000000aa'" >/dev/null
 salida=$(LINEA_BASE=039 DATABASE_URL=$(url d) bash "$APLICAR" 2>&1); r=$?
+heredo=$("${PSQL[@]}" -d d -At -c "select not notif_tarjeta_pago and not notif_gastos_fijos and not notif_suscripciones and not notif_tarjeta_corte from public.user_config where user_id = '00000000-0000-0000-0000-0000000000aa'")
+espera "los avisos por tipo heredan «Pago próximo» apagado" '[ "$heredo" = t ]'
 espera "el aplicador corre sólo las reparaciones" '[ $r = 0 ] && [ "$(echo "$salida" | grep -c "^→")" = "$nrep" ]'
 malos=$("${PSQL[@]}" -d d -At -c "
   with e as (select public.fortnight_estado_esquema() as j)

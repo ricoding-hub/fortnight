@@ -48,6 +48,7 @@ export const MIGRACIONES: Record<string, string> = {
   '038': 'Pagos de tarjeta y estado de cuenta',
   '039': 'Estado de cuenta opcional',
   '042': 'Notificaciones push',
+  '043': 'Avisos por tipo',
 }
 
 interface Respuesta {

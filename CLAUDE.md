@@ -256,8 +256,9 @@ fortnight/
 Web Push (iOS 16.4+ con la app instalada, y Android). Todo aviso de la tabla
 `notifications` sale también como push: trigger de la migración 042 → `api/push/enviar`,
 y el cron diario barre lo pendiente. Llaves VAPID en `push_llaves` (sólo service role).
-Interruptores por categoría en `user_config` (`notif_due_card`, `notif_prestamos`,
-`notif_payday`).
+Interruptores por tipo en `user_config` (migración 043): `notif_tarjeta_pago`,
+`notif_tarjeta_corte`, `notif_gastos_fijos`, `notif_suscripciones`, `notif_payday`,
+`notif_prestamos` y `notif_email`. `notif_due_card` sólo queda como respaldo.
 
 ## Out of scope for V1
 

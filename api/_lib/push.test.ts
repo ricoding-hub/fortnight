@@ -104,6 +104,22 @@ describe('push', () => {
     expect(enviados).toHaveLength(0)
   })
 
+  it('el corte, los gastos fijos y las suscripciones tienen cada uno su interruptor', async () => {
+    const db = base({
+      notifications: [
+        aviso({ id: 'c', type: 'card_cut', title: 'Hoy corta Nu', dedup_key: 'card_cut:1' }),
+        aviso({ id: 's', type: 'subscription_due', title: 'Mañana vence Netflix', dedup_key: 'sub:1' }),
+        aviso({ id: 'f', type: 'bill_due', title: 'Mañana vence Renta', dedup_key: 'bill:1' }),
+      ],
+      push_subscriptions: [sub('https://web.push.apple.com/a')],
+      user_config: [{ user_id: 'u1', notif_tarjeta_corte: false, notif_suscripciones: false, notif_gastos_fijos: true }],
+    })
+    expect(await mandarAviso(db as never, 'c')).toBe('apagado')
+    expect(await mandarAviso(db as never, 's')).toBe('apagado')
+    expect(await mandarAviso(db as never, 'f')).toBe('enviado')
+    expect(enviados.map((e) => (e.cuerpo as { title: string }).title)).toEqual(['Mañana vence Renta'])
+  })
+
   it('un teléfono que ya no existe (410) se borra; otro error suma fallos', async () => {
     const db = base({ push_subscriptions: [sub('https://web.push.apple.com/viejo'), sub('https://fcm.googleapis.com/fcm/send/b', { fallos: 2 })] })
     fallaCon.set('https://web.push.apple.com/viejo', 410)

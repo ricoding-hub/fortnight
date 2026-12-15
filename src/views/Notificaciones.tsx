@@ -6,6 +6,8 @@ import {
   IconCash,
   IconChevronLeft,
   IconReceipt,
+  IconScissors,
+  IconDeviceTv,
   IconCreditCard,
   IconRocket,
   IconTarget,
@@ -26,6 +28,8 @@ const TYPE_META: Record<
   mission: { icon: IconTarget, bg: 'bg-primary-soft', fg: 'text-primary-deep' },
   split: { icon: IconUsers, bg: 'bg-primary-soft', fg: 'text-primary-deep' },
   bill_due: { icon: IconReceipt, bg: 'bg-warning-light', fg: 'text-warning-deep' },
+  subscription_due: { icon: IconDeviceTv, bg: 'bg-primary-soft', fg: 'text-primary-deep' },
+  card_cut: { icon: IconScissors, bg: 'bg-bg-secondary', fg: 'text-text-secondary' },
 }
 
 export function Notificaciones() {

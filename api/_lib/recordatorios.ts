@@ -112,3 +112,44 @@ export function esDiaDeCobro(referencia: string | null | undefined, frecuencia: 
   if (!referencia) return false
   return diasDeCobro(referencia.slice(0, 10), frecuenciaDe(frecuencia), 1, hoy)[0] === hoy
 }
+
+/** Qué tipos de aviso quiere cada usuario (migración 043). */
+export interface Preferencias {
+  tarjetaPago: boolean
+  tarjetaCorte: boolean
+  gastosFijos: boolean
+  suscripciones: boolean
+  cobro: boolean
+  correo: boolean
+}
+
+/**
+ * Las preferencias de una fila de `user_config`. Sin la migración 043 sólo
+ * existe «Pago próximo» (notif_due_card), que cubría tarjetas, gastos fijos y
+ * suscripciones; el corte, que es nuevo, va apagado.
+ */
+export function preferenciasDe(cfg: Record<string, unknown>): Preferencias {
+  const si = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def)
+  const viejo = si(cfg.notif_due_card, true)
+  return {
+    tarjetaPago: si(cfg.notif_tarjeta_pago, viejo),
+    tarjetaCorte: si(cfg.notif_tarjeta_corte, false),
+    gastosFijos: si(cfg.notif_gastos_fijos, viejo),
+    suscripciones: si(cfg.notif_suscripciones, viejo),
+    cobro: si(cfg.notif_payday, true),
+    correo: si(cfg.notif_email, true),
+  }
+}
+
+/** Un gasto fijo (renta, luz…) o una suscripción (Netflix…): cada uno con su tipo de aviso. */
+export function tipoDeRecurrente(kind: unknown): 'bill_due' | 'subscription_due' {
+  return kind === 'fijo' ? 'bill_due' : 'subscription_due'
+}
+
+/** ¿Hoy corta la tarjeta? (día recortado al largo del mes: el 31 corta el 30 o el 28). */
+export function cortaHoy(cutDay: unknown, hoy: string): boolean {
+  const dia = Number(cutDay)
+  if (!Number.isFinite(dia) || dia < 1 || dia > 31) return false
+  const f = aFecha(hoy)
+  return aClave(diaDelMes(f.getUTCFullYear(), f.getUTCMonth(), dia)) === hoy
+}

@@ -65,11 +65,11 @@ export function useConfig() {
   async function update(patch: ConfigPatch) {
     if (!user) throw new Error('Not authenticated')
     const updatedAt = new Date().toISOString()
-    // Sin la migración 042 no existe `notif_prestamos`: se guarda lo demás.
+    // Sin las migraciones 042/043 no existen los interruptores nuevos: se guarda lo demás.
     const { error: err } = await sinColumnasFaltantes(
       (f) => supabase.from('user_config').upsert(f),
       { user_id: user.id, ...patch, updated_at: updatedAt },
-      ['notif_prestamos', 'accounts_first', 'loan_order'],
+      ['notif_prestamos', 'notif_tarjeta_pago', 'notif_tarjeta_corte', 'notif_gastos_fijos', 'notif_suscripciones', 'accounts_first', 'loan_order'],
     )
     if (err) throw err
     setData((prev) =>

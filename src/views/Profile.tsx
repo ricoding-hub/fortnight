@@ -18,6 +18,9 @@ import {
   IconMail,
   IconLock,
   IconUsers,
+  IconScissors,
+  IconHome,
+  IconDeviceTv,
   type Icon,
 } from '@tabler/icons-react'
 
@@ -52,10 +55,11 @@ interface ProfileForm {
   pay_amount: string
   pay_reference: string
   notif_payday: boolean
-  notif_due_card: boolean
+  notif_tarjeta_pago: boolean
+  notif_tarjeta_corte: boolean
+  notif_gastos_fijos: boolean
+  notif_suscripciones: boolean
   notif_prestamos: boolean
-  notif_mission: boolean
-  notif_goal: boolean
   notif_email: boolean
   pet_floating: boolean
 }
@@ -65,10 +69,11 @@ const DEFAULTS: ProfileForm = {
   pay_amount: '',
   pay_reference: '',
   notif_payday: true,
-  notif_due_card: true,
+  notif_tarjeta_pago: true,
+  notif_tarjeta_corte: false,
+  notif_gastos_fijos: true,
+  notif_suscripciones: true,
   notif_prestamos: true,
-  notif_mission: false,
-  notif_goal: true,
   notif_email: true,
   pet_floating: true,
 }
@@ -604,22 +609,41 @@ export function Profile() {
       <div className="px-4">
         <Card className="overflow-hidden p-0">
           <PushAjustes />
+          <GrupoAvisos>Tarjetas</GrupoAvisos>
           <ToggleRow
             icon={IconCreditCard}
             color="debt"
-            label="Fechas de pago"
-            description="Tarjetas, gastos fijos y suscripciones, antes de que venzan"
-            checked={!!live.notif_due_card}
-            {...register('notif_due_card')}
+            label="Fecha límite de pago"
+            description="Un día antes y el mismo día"
+            checked={!!live.notif_tarjeta_pago}
+            {...register('notif_tarjeta_pago')}
           />
           <ToggleRow
-            icon={IconUsers}
-            color="lavender"
-            label="Préstamos y gastos compartidos"
-            description="Cuando alguien agrega uno contigo, te paga o se conecta"
-            checked={!!live.notif_prestamos}
-            {...register('notif_prestamos')}
+            icon={IconScissors}
+            color="primary"
+            label="Fecha de corte"
+            description="El día que corta tu tarjeta"
+            checked={!!live.notif_tarjeta_corte}
+            {...register('notif_tarjeta_corte')}
           />
+          <GrupoAvisos>Gastos</GrupoAvisos>
+          <ToggleRow
+            icon={IconHome}
+            color="lavender"
+            label="Gastos fijos"
+            description="Renta, luz, agua, internet… un día antes, con su monto"
+            checked={!!live.notif_gastos_fijos}
+            {...register('notif_gastos_fijos')}
+          />
+          <ToggleRow
+            icon={IconDeviceTv}
+            color="primary"
+            label="Suscripciones"
+            description="Netflix, Spotify… un día antes, con su monto"
+            checked={!!live.notif_suscripciones}
+            {...register('notif_suscripciones')}
+          />
+          <GrupoAvisos>Ingresos y préstamos</GrupoAvisos>
           <ToggleRow
             icon={IconCash}
             color="asset"
@@ -629,32 +653,30 @@ export function Profile() {
             {...register('notif_payday')}
           />
           <ToggleRow
-            icon={IconRocket}
+            icon={IconUsers}
             color="lavender"
-            label="Avance de meta"
-            description="Cuando llegues a 25%, 50%, 75%"
-            checked={!!live.notif_goal}
-            {...register('notif_goal')}
+            label="Préstamos y gastos compartidos"
+            description="Cuando alguien agrega uno contigo, te paga o se conecta"
+            checked={!!live.notif_prestamos}
+            {...register('notif_prestamos')}
           />
-          <ToggleRow
-            icon={IconTarget}
-            color="primary"
-            label="Misión diaria"
-            description="Recordatorio para mantener tu racha"
-            checked={!!live.notif_mission}
-            {...register('notif_mission')}
-          />
+          <GrupoAvisos>Correo</GrupoAvisos>
           <ToggleRow
             icon={IconMail}
             color="asset"
             label="Correo electrónico"
-            description="Richeto te avisa por email un día antes"
+            description="La fecha límite de tus tarjetas, un día antes"
             last
             checked={!!live.notif_email}
             {...register('notif_email')}
           />
         </Card>
       </div>
+
+      <p className="px-5 pt-2 text-[11px] leading-snug text-text-tertiary">
+        Las fechas que apagues no te llegan, ni como notificación ni en tu bandeja. Los préstamos siguen en tu bandeja,
+        sólo sin notificación.
+      </p>
 
       {/* ── Richeto ── */}
       <SectionHeader>Richeto</SectionHeader>
@@ -780,10 +802,12 @@ function toForm(c: UserConfig): ProfileForm {
     pay_amount: c.pay_amount != null ? String(c.pay_amount) : '',
     pay_reference: c.pay_reference ?? '',
     notif_payday: c.notif_payday ?? true,
-    notif_due_card: c.notif_due_card ?? true,
+    // Sin la migración 043, «Pago próximo» decidía por los tres.
+    notif_tarjeta_pago: c.notif_tarjeta_pago ?? c.notif_due_card ?? true,
+    notif_tarjeta_corte: c.notif_tarjeta_corte ?? false,
+    notif_gastos_fijos: c.notif_gastos_fijos ?? c.notif_due_card ?? true,
+    notif_suscripciones: c.notif_suscripciones ?? c.notif_due_card ?? true,
     notif_prestamos: c.notif_prestamos ?? true,
-    notif_mission: c.notif_mission ?? false,
-    notif_goal: c.notif_goal ?? true,
     notif_email: c.notif_email ?? true,
     pet_floating: c.pet_floating ?? true,
   }
@@ -838,6 +862,15 @@ interface ToggleRowProps extends Omit<React.InputHTMLAttributes<HTMLInputElement
   last?: boolean
   checked?: boolean
   ref?: React.Ref<HTMLInputElement>
+}
+
+/** Subtítulo de un grupo de avisos dentro de la tarjeta de Notificaciones. */
+function GrupoAvisos({ children }: { children: ReactNode }) {
+  return (
+    <p className="border-b border-bg-secondary bg-bg-secondary/40 px-3.5 pb-1.5 pt-3 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-text-tertiary">
+      {children}
+    </p>
+  )
 }
 
 function ToggleRow({ icon: IconEl, color, label, description, last, checked, ref, ...inputProps }: ToggleRowProps) {

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { esAbonoLigero, faltaDelEstado, pagosDesdeLigero, type MovFila, type PlanFila } from '../_lib/estadoTarjeta.js'
 import { barrerPendientes } from '../_lib/push.js'
-import { esDiaDeCobro, vencenManana, type RecurrenteFila } from '../_lib/recordatorios.js'
+import { cortaHoy, esDiaDeCobro, preferenciasDe, tipoDeRecurrente, vencenManana, type RecurrenteFila } from '../_lib/recordatorios.js'
 
 const CRON_SECRET = process.env.CRON_SECRET ?? ''
 const SUPABASE_URL = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? ''
@@ -24,10 +24,16 @@ export async function GET(req: Request): Promise<Response> {
 
   // La notificación en la app no depende del correo: antes sólo se creaba si
   // también estaba activado el correo.
-  const { data: configs } = await sb
+  // Un interruptor por tipo de aviso (migración 043). Sin ella, «Pago
+  // próximo» decide por todos (ver preferenciasDe).
+  const base = 'user_id, notif_due_card, notif_email, notif_payday, pay_reference, pay_freq, pay_amount'
+  let configsRes = await sb
     .from('user_config')
-    .select('user_id, notif_due_card, notif_email, notif_payday, pay_reference, pay_freq, pay_amount')
-    .or('notif_due_card.eq.true,notif_payday.eq.true')
+    .select(`${base}, notif_tarjeta_pago, notif_tarjeta_corte, notif_gastos_fijos, notif_suscripciones`)
+  if (configsRes.error && ['42703', 'PGRST204'].includes(String(configsRes.error.code))) {
+    configsRes = (await sb.from('user_config').select(base)) as unknown as typeof configsRes
+  }
+  const configs = (configsRes.data ?? []) as Record<string, unknown>[]
 
   // El día de hoy en México, no en el reloj del servidor (UTC).
   const hoy = hoyEnMexico()
@@ -39,9 +45,10 @@ export async function GET(req: Request): Promise<Response> {
   const avisar = (fila: Record<string, unknown>) =>
     sb.from('notifications').upsert({ read: false, email_sent: false, ...fila }, { onConflict: 'user_id,dedup_key', ignoreDuplicates: true })
 
-  for (const cfg of configs ?? []) {
+  for (const cfg of configs) {
+    const pref = preferenciasDe(cfg)
     // Día de cobro: «Hoy te pagan». Inicio ya muestra el aviso para registrarlo.
-    if (cfg.notif_payday && esDiaDeCobro(cfg.pay_reference, cfg.pay_freq, hoy)) {
+    if (pref.cobro && esDiaDeCobro(cfg.pay_reference as string | null, cfg.pay_freq, hoy)) {
       const monto = Number(cfg.pay_amount) || 0
       await avisar({
         user_id: cfg.user_id,
@@ -54,26 +61,31 @@ export async function GET(req: Request): Promise<Response> {
       processed++
     }
 
-    if (!cfg.notif_due_card) continue
-
-    // Gastos fijos y suscripciones que vencen mañana, con su monto.
-    const { data: recurrentes } = await sb
-      .from('subscriptions')
-      .select('id, name, amount, kind, frequency, charge_day, active, created_at')
-      .eq('user_id', cfg.user_id)
-      .eq('active', true)
-    for (const r of vencenManana((recurrentes ?? []) as RecurrenteFila[], hoy)) {
-      const aprox = r.frequency !== 'mensual' ? ' (fecha aproximada)' : ''
-      await avisar({
-        user_id: cfg.user_id,
-        type: 'bill_due',
-        title: `Mañana vence ${r.name}`,
-        body: `${formatoMXN(Number(r.amount) || 0)} · ${r.kind === 'fijo' ? 'gasto fijo' : 'suscripción'}${aprox}`,
-        dedup_key: `bill:${r.id}:${hoy}`,
-        link: '/cuentas/recurrentes',
-      })
-      processed++
+    // Gastos fijos (renta, luz…) y suscripciones (Netflix…) que vencen mañana,
+    // cada uno con su interruptor.
+    if (pref.gastosFijos || pref.suscripciones) {
+      const { data: recurrentes } = await sb
+        .from('subscriptions')
+        .select('id, name, amount, kind, frequency, charge_day, active, created_at')
+        .eq('user_id', cfg.user_id)
+        .eq('active', true)
+      for (const r of vencenManana((recurrentes ?? []) as RecurrenteFila[], hoy)) {
+        const tipo = tipoDeRecurrente(r.kind)
+        if (tipo === 'bill_due' ? !pref.gastosFijos : !pref.suscripciones) continue
+        const aprox = r.frequency !== 'mensual' ? ' (fecha aproximada)' : ''
+        await avisar({
+          user_id: cfg.user_id,
+          type: tipo,
+          title: `Mañana vence ${r.name}`,
+          body: `${formatoMXN(Number(r.amount) || 0)} · ${tipo === 'bill_due' ? 'gasto fijo' : 'suscripción'}${aprox}`,
+          dedup_key: `bill:${r.id}:${hoy}`,
+          link: '/cuentas/recurrentes',
+        })
+        processed++
+      }
     }
+
+    if (!pref.tarjetaPago && !pref.tarjetaCorte) continue
 
     // `track_statement` (migración 039): sin la columna, todas van en modo ligero.
     const columnas = 'id, name, balance, cut_day, payment_due_day, payment_grace_days'
@@ -97,6 +109,21 @@ export async function GET(req: Request): Promise<Response> {
     })[]
 
     for (const account of accounts ?? []) {
+      // Día de corte: lo que compres desde mañana va al siguiente estado de cuenta.
+      if (pref.tarjetaCorte && cortaHoy(account.cut_day, hoy)) {
+        await avisar({
+          user_id: cfg.user_id,
+          type: 'card_cut',
+          title: `Hoy corta ${String(account.name)}`,
+          body: 'Lo que compres desde mañana entra en tu siguiente estado de cuenta.',
+          account_id: account.id,
+          dedup_key: `card_cut:${String(account.id)}:${hoy}`,
+          link: '/cuentas',
+        })
+        processed++
+      }
+      if (!pref.tarjetaPago) continue
+
       const pago = proximoPago(account, hoy)
       if (!pago) continue
       const days = diasEntre(hoy, pago.vence)
@@ -226,7 +253,7 @@ export async function GET(req: Request): Promise<Response> {
       })
       processed++
 
-      if (!cfg.notif_email || !RESEND_API_KEY) continue
+      if (!pref.correo || !RESEND_API_KEY) continue
       const { data: authData } = await sb.auth.admin.getUserById(String(cfg.user_id))
       const email = authData?.user?.email
       if (!email) continue

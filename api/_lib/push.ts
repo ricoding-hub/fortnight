@@ -43,8 +43,10 @@ export interface ResultadoEnvio {
 
 /** El interruptor de `user_config` que manda en cada tipo de aviso. null = sin push. */
 export const INTERRUPTOR: Record<string, string | null> = {
-  payment_due: 'notif_due_card',
-  bill_due: 'notif_due_card',
+  payment_due: 'notif_tarjeta_pago',
+  card_cut: 'notif_tarjeta_corte',
+  bill_due: 'notif_gastos_fijos',
+  subscription_due: 'notif_suscripciones',
   split: 'notif_prestamos',
   payday: 'notif_payday',
   goal: null,

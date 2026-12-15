@@ -152,9 +152,20 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
-            version="1.20.0"
+            version="1.21.0"
             date="15 dic 2026"
             current
+            notes={[
+              'Elige qué te avisamos, tipo por tipo: fecha límite de pago de tus tarjetas, fecha de corte, gastos fijos (renta, luz, agua, internet), suscripciones (Netflix, Spotify), día de cobro y préstamos',
+              'Nuevo aviso el día que corta tu tarjeta. Viene apagado; actívalo en Perfil si te sirve',
+              'Los gastos fijos y las suscripciones ahora se avisan por separado, cada uno con su monto',
+              'Si tenías apagado «Pago próximo», tus avisos de tarjetas, gastos fijos y suscripciones siguen apagados',
+              'Se quitaron los interruptores de «Avance de meta» y «Misión diaria», que no mandaban nada',
+            ]}
+          />
+          <VersionRow
+            version="1.20.0"
+            date="15 dic 2026"
             notes={[
               'Notificaciones en tu teléfono, aunque la app esté cerrada, en iPhone (con Fortnight instalada en tu pantalla de inicio) y en Android. Actívalas en Perfil → Notificaciones o desde el aviso en Inicio',
               'Te avisan cuando vence tu tarjeta (un día antes y el mismo día), un día antes de tus gastos fijos y suscripciones con su monto, el día que te pagan, y al momento cuando alguien agrega un préstamo o gasto contigo, te paga o se conecta',
