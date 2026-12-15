@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Probar las migraciones en un Postgres local
         run: bash scripts/probar-migraciones.sh
 
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Aplicar a Supabase lo que falte
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
