@@ -5,6 +5,7 @@ import {
   IconBell,
   IconCash,
   IconChevronLeft,
+  IconReceipt,
   IconCreditCard,
   IconRocket,
   IconTarget,
@@ -24,6 +25,7 @@ const TYPE_META: Record<
   goal: { icon: IconRocket, bg: 'bg-lavender-soft', fg: 'text-lavender-deep' },
   mission: { icon: IconTarget, bg: 'bg-primary-soft', fg: 'text-primary-deep' },
   split: { icon: IconUsers, bg: 'bg-primary-soft', fg: 'text-primary-deep' },
+  bill_due: { icon: IconReceipt, bg: 'bg-warning-light', fg: 'text-warning-deep' },
 }
 
 export function Notificaciones() {

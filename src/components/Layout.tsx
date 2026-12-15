@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BottomNav } from '@/components/BottomNav'
 import { Sidebar } from '@/components/Sidebar'
 import { PetCompanion } from '@/components/PetCompanion'
@@ -14,6 +14,7 @@ import { useAccounts } from '@/hooks/useAccounts'
 import { useCategories } from '@/hooks/useCategories'
 import { useTransactions } from '@/hooks/useTransactions'
 import { APP_SCROLL_ID } from '@/lib/appScroll'
+import { sincronizarPush } from '@/lib/push'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 /**
@@ -48,6 +49,21 @@ export function Layout() {
 
   const kind = useUiStore((s) => s.addModalKind)
   const closeAddModal = useUiStore((s) => s.closeAddModal)
+
+  // Notificaciones push: al abrir la app se vuelve a registrar este teléfono
+  // (iOS a veces cambia la suscripción), y tocar una notificación con la app
+  // abierta navega a su pantalla sin recargar (lo pide public/push-sw.js).
+  const navigate = useNavigate()
+  useEffect(() => {
+    void sincronizarPush()
+    if (!('serviceWorker' in navigator)) return
+    const alMensaje = (e: MessageEvent) => {
+      const d = e.data as { tipo?: string; url?: string } | null
+      if (d?.tipo === 'fortnight:navegar' && typeof d.url === 'string' && d.url.startsWith('/')) navigate(d.url)
+    }
+    navigator.serviceWorker.addEventListener('message', alMensaje)
+    return () => navigator.serviceWorker.removeEventListener('message', alMensaje)
+  }, [navigate])
 
   return (
     // `relative` so the nav and the pet can anchor to the shell instead of to

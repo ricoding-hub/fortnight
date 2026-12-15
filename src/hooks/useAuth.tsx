@@ -8,6 +8,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { ensureCacheOwner, purgeDataCache, rememberHadSession } from '@/lib/dataCache'
+import { bajaAlCerrarSesion } from '@/lib/push'
 
 interface AuthContextValue {
   session: Session | null
@@ -133,6 +134,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Purge FIRST. This used to run after `throw error`, so signing out with no
     // network left every cached balance on the device — the exact case where
     // wiping matters most.
+    // Este teléfono deja de recibir los push de esta cuenta (con la sesión aún
+    // abierta, para poder avisarle al servidor).
+    await bajaAlCerrarSesion()
     await purgeDataCache()
     rememberHadSession(false)
     setIsRecovery(false)

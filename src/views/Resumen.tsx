@@ -53,6 +53,7 @@ import { fechaCorta } from '@/lib/movementDates'
 import { clasificar, resumenDeMovimientos } from '@/lib/movimiento'
 import { useNotifications } from '@/hooks/useNotifications'
 import { useEstadoBase } from '@/hooks/useEstadoBase'
+import { AvisoPush } from '@/components/AvisoPush'
 import { computePaydays, fmtPayday, payFreqOf } from '@/lib/paydays'
 
 /* ------------------------------------------------------------------ */
@@ -444,6 +445,9 @@ export function Resumen() {
           <span className="font-bold text-primary-deep">Ver</span>
         </Link>
       )}
+
+      {/* ── Notificaciones push: una línea, sólo si se pueden activar ── */}
+      {!estadoBase.necesitaReparar && <AvisoPush />}
 
       {/* ── Payday banner — only fires on payday ── */}
       <PaydayBanner onApply={() => openAddModal('ingreso')} />

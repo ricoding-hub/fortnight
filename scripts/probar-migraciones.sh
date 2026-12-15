@@ -93,7 +93,7 @@ if [ -n "$REPARACIONES" ]; then
   done
   for b in a c cp; do
     echo "  [$b] escrituras tras reparar:"
-    salida=$("${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql" 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
+    salida=$( { "${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql"; [ -f "$PRU/push.sql" ] && "${PSQL[@]}" -d "$b" -f "$PRU/push.sql"; } 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
     echo "$salida"
     echo "$salida" | grep -q FALLA && FALLOS=$((FALLOS+1))
   done
@@ -104,9 +104,13 @@ if [ -n "$REPARACIONES" ]; then
   mal='{"crear_grupos": false, "saldo_al_editar": false, "tipos_de_movimiento": false}'
   r=$(estado "$bien"); echo "  reparada: ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
   # Volver a dañarla: la 002 y la 022 otra vez, y sin regla de tipos (lo que deja la 006 a medias).
-  for f in 002 022; do correr c "$(ls "$MIG"/${f}_*.sql)" >/dev/null; done
-  "${PSQL[@]}" -d c -c "alter table public.transactions drop constraint transactions_type_check" >/dev/null
-  r=$(estado "$mal"); echo "  dañada otra vez (002, 022, sin regla de tipos): ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
+  # (La 022 ya no se puede volver a correr: su regla de tipos de aviso choca con
+  #  los avisos de gastos fijos de la 042. Su daño se simula directo.)
+  correr c "$(ls "$MIG"/002_*.sql)" >/dev/null
+  "${PSQL[@]}" -d c -c "alter table public.transactions drop constraint transactions_type_check;
+    drop policy \"member select groups\" on public.split_groups;
+    create policy \"member select groups\" on public.split_groups for select using (public.is_group_member(id));" >/dev/null
+  r=$(estado "$mal"); echo "  dañada otra vez (002, política de grupos vieja, sin regla de tipos): ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
   reparar c >/dev/null
   r=$(estado "$bien"); echo "  y otra vez la 040: ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
 fi
@@ -177,7 +181,7 @@ malos=$("${PSQL[@]}" -d d -At -c "
     select 'migración ' || key from e, jsonb_each(e.j->'migraciones') where value = 'false'
   ) x")
 espera "y la verificación queda limpia${malos:+ (falla: $malos)}" '[ -z "$malos" ]'
-salida=$("${PSQL[@]}" -d d -f "$PRU/escrituras.sql" 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
+salida=$( { "${PSQL[@]}" -d d -f "$PRU/escrituras.sql"; "${PSQL[@]}" -d d -f "$PRU/push.sql"; } 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
 echo "$salida" | grep FALLA
 espera "todas las escrituras de la app pasan" '! echo "$salida" | grep -q FALLA'
 

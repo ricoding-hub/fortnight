@@ -31,6 +31,8 @@ export default defineConfig({
         // entero a la app, no a una copia cacheada del index.
         navigateFallbackDenylist: [/^\/auth\//],
         globPatterns: ['**/*.{js,css,html,svg,woff,woff2}'],
+        // Notificaciones push (public/push-sw.js): se suman al SW generado.
+        importScripts: ['push-sw.js'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

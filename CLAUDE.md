@@ -251,6 +251,14 @@ fortnight/
 └── package.json
 ```
 
+## Notificaciones push
+
+Web Push (iOS 16.4+ con la app instalada, y Android). Todo aviso de la tabla
+`notifications` sale también como push: trigger de la migración 042 → `api/push/enviar`,
+y el cron diario barre lo pendiente. Llaves VAPID en `push_llaves` (sólo service role).
+Interruptores por categoría en `user_config` (`notif_due_card`, `notif_prestamos`,
+`notif_payday`).
+
 ## Out of scope for V1
 
 These are explicitly NOT to be built without future user request:
@@ -258,7 +266,6 @@ These are explicitly NOT to be built without future user request:
 - Bank API integration
 - Multi-user / shared accounts
 - Investment tracking
-- Push notifications (iOS PWA limitation anyway)
 - Dark mode
 - AI categorization
 - Receipt scanning

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { ponerInsignia } from '@/lib/push'
 import { useAuth } from '@/hooks/useAuth'
 import type { Notification } from '@/types'
 
@@ -85,6 +86,12 @@ export function useNotifications() {
   }
 
   const unreadCount = data.filter((n) => !n.read).length
+
+  // El número del ícono de la app sigue a los avisos sin leer (iOS 16.4+ y
+  // Android, con la app instalada). Sólo cuando ya se sabe, no en la carga.
+  useEffect(() => {
+    if (user && !loading) ponerInsignia(unreadCount)
+  }, [user, loading, unreadCount])
 
   return {
     data: user ? data : EMPTY,

@@ -17,6 +17,7 @@ import {
   IconFlame,
   IconMail,
   IconLock,
+  IconUsers,
   type Icon,
 } from '@tabler/icons-react'
 
@@ -34,6 +35,7 @@ import { Card } from '@/components/ui/Card'
 import { ImageCropModal } from '@/components/ui/ImageCropModal'
 import { ImageViewerModal } from '@/components/ui/ImageViewerModal'
 import { Richeto } from '@/components/Richeto'
+import { PushAjustes } from '@/components/PushAjustes'
 import { Confetti } from '@/components/Confetti'
 import { supabase } from '@/lib/supabase'
 import { PAY_FREQS, computePaydays, fmtPayday, payFreqOf} from '@/lib/paydays'
@@ -51,6 +53,7 @@ interface ProfileForm {
   pay_reference: string
   notif_payday: boolean
   notif_due_card: boolean
+  notif_prestamos: boolean
   notif_mission: boolean
   notif_goal: boolean
   notif_email: boolean
@@ -63,6 +66,7 @@ const DEFAULTS: ProfileForm = {
   pay_reference: '',
   notif_payday: true,
   notif_due_card: true,
+  notif_prestamos: true,
   notif_mission: false,
   notif_goal: true,
   notif_email: true,
@@ -599,21 +603,30 @@ export function Profile() {
       <SectionHeader>Notificaciones</SectionHeader>
       <div className="px-4">
         <Card className="overflow-hidden p-0">
-          <ToggleRow
-            icon={IconCash}
-            color="asset"
-            label="Día de pago"
-            description="Te aviso para que registres tu nómina"
-            checked={!!live.notif_payday}
-            {...register('notif_payday')}
-          />
+          <PushAjustes />
           <ToggleRow
             icon={IconCreditCard}
             color="debt"
-            label="Pago próximo"
-            description="Antes de que se acumulen intereses"
+            label="Fechas de pago"
+            description="Tarjetas, gastos fijos y suscripciones, antes de que venzan"
             checked={!!live.notif_due_card}
             {...register('notif_due_card')}
+          />
+          <ToggleRow
+            icon={IconUsers}
+            color="lavender"
+            label="Préstamos y gastos compartidos"
+            description="Cuando alguien agrega uno contigo, te paga o se conecta"
+            checked={!!live.notif_prestamos}
+            {...register('notif_prestamos')}
+          />
+          <ToggleRow
+            icon={IconCash}
+            color="asset"
+            label="Día de cobro"
+            description="«Hoy te pagan», para que registres tu ingreso"
+            checked={!!live.notif_payday}
+            {...register('notif_payday')}
           />
           <ToggleRow
             icon={IconRocket}
@@ -768,6 +781,7 @@ function toForm(c: UserConfig): ProfileForm {
     pay_reference: c.pay_reference ?? '',
     notif_payday: c.notif_payday ?? true,
     notif_due_card: c.notif_due_card ?? true,
+    notif_prestamos: c.notif_prestamos ?? true,
     notif_mission: c.notif_mission ?? false,
     notif_goal: c.notif_goal ?? true,
     notif_email: c.notif_email ?? true,

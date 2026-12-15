@@ -11,7 +11,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api|assets|icons|splash|screenshots|favicon|manifest|sw\\.js|registerSW\\.js|workbox-).*)",
+      "source": "/((?!api|assets|icons|splash|screenshots|favicon|manifest|sw\\.js|push-sw\\.js|registerSW\\.js|workbox-).*)",
       "destination": "/index.html"
     }
   ],
@@ -52,6 +52,15 @@
           "key": "Content-Type",
           "value": "application/manifest+json"
         },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/push-sw.js",
+      "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"

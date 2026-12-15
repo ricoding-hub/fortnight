@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { esAbonoLigero, faltaDelEstado, pagosDesdeLigero, type MovFila, type PlanFila } from '../_lib/estadoTarjeta.js'
+import { barrerPendientes } from '../_lib/push.js'
+import { esDiaDeCobro, vencenManana, type RecurrenteFila } from '../_lib/recordatorios.js'
 
 const CRON_SECRET = process.env.CRON_SECRET ?? ''
 const SUPABASE_URL = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? ''
@@ -14,9 +16,7 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  if (!RESEND_API_KEY) {
-    return Response.json({ error: 'RESEND_API_KEY not configured' }, { status: 500 })
-  }
+  // El correo es opcional: sin RESEND_API_KEY los avisos y los push salen igual.
 
   const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false },
@@ -26,15 +26,55 @@ export async function GET(req: Request): Promise<Response> {
   // también estaba activado el correo.
   const { data: configs } = await sb
     .from('user_config')
-    .select('user_id, notif_due_card, notif_email')
-    .eq('notif_due_card', true)
+    .select('user_id, notif_due_card, notif_email, notif_payday, pay_reference, pay_freq, pay_amount')
+    .or('notif_due_card.eq.true,notif_payday.eq.true')
 
   // El día de hoy en México, no en el reloj del servidor (UTC).
   const hoy = hoyEnMexico()
   let processed = 0
   let skipped = 0
 
+  // Un aviso por clave: si ya existe (el cron corrió dos veces), no se repite.
+  // Cada aviso nuevo sale también como push (trigger de la migración 042).
+  const avisar = (fila: Record<string, unknown>) =>
+    sb.from('notifications').upsert({ read: false, email_sent: false, ...fila }, { onConflict: 'user_id,dedup_key', ignoreDuplicates: true })
+
   for (const cfg of configs ?? []) {
+    // Día de cobro: «Hoy te pagan». Inicio ya muestra el aviso para registrarlo.
+    if (cfg.notif_payday && esDiaDeCobro(cfg.pay_reference, cfg.pay_freq, hoy)) {
+      const monto = Number(cfg.pay_amount) || 0
+      await avisar({
+        user_id: cfg.user_id,
+        type: 'payday',
+        title: 'Hoy te pagan',
+        body: monto > 0 ? `Registra tu ingreso de ${formatoMXN(monto)} y aparta lo de tu plan.` : 'Registra tu ingreso y aparta lo de tu plan.',
+        dedup_key: `payday:${hoy}`,
+        link: '/',
+      })
+      processed++
+    }
+
+    if (!cfg.notif_due_card) continue
+
+    // Gastos fijos y suscripciones que vencen mañana, con su monto.
+    const { data: recurrentes } = await sb
+      .from('subscriptions')
+      .select('id, name, amount, kind, frequency, charge_day, active, created_at')
+      .eq('user_id', cfg.user_id)
+      .eq('active', true)
+    for (const r of vencenManana((recurrentes ?? []) as RecurrenteFila[], hoy)) {
+      const aprox = r.frequency !== 'mensual' ? ' (fecha aproximada)' : ''
+      await avisar({
+        user_id: cfg.user_id,
+        type: 'bill_due',
+        title: `Mañana vence ${r.name}`,
+        body: `${formatoMXN(Number(r.amount) || 0)} · ${r.kind === 'fijo' ? 'gasto fijo' : 'suscripción'}${aprox}`,
+        dedup_key: `bill:${r.id}:${hoy}`,
+        link: '/cuentas/recurrentes',
+      })
+      processed++
+    }
+
     // `track_statement` (migración 039): sin la columna, todas van en modo ligero.
     const columnas = 'id, name, balance, cut_day, payment_due_day, payment_grace_days'
     let cuentasRes = await sb
@@ -180,12 +220,13 @@ export async function GET(req: Request): Promise<Response> {
         body,
         account_id: account.id,
         dedup_key: dedupKey,
+        link: '/cuentas',
         email_sent: false,
         read: false,
       })
       processed++
 
-      if (!cfg.notif_email) continue
+      if (!cfg.notif_email || !RESEND_API_KEY) continue
       const { data: authData } = await sb.auth.admin.getUserById(String(cfg.user_id))
       const email = authData?.user?.email
       if (!email) continue
@@ -201,7 +242,10 @@ export async function GET(req: Request): Promise<Response> {
     }
   }
 
-  return Response.json({ ok: true, processed, skipped })
+  // Respaldo: los push que el trigger no alcanzó a mandar.
+  const pushes = await barrerPendientes(sb).catch(() => 0)
+
+  return Response.json({ ok: true, processed, skipped, pushes })
 }
 
 function hoyEnMexico(): string {

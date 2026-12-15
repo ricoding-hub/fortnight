@@ -393,6 +393,8 @@ export interface UserConfig {
   /** Notification toggles. */
   notif_payday: boolean
   notif_due_card: boolean
+  /** Préstamos y gastos compartidos (migración 042). */
+  notif_prestamos?: boolean
   notif_mission: boolean
   notif_goal: boolean
   /** Global email notification opt-out (added in migration 007). */
@@ -455,7 +457,7 @@ export interface Subscription {
 export type NewSubscription = Omit<Subscription, 'id' | 'user_id' | 'created_at' | 'updated_at'>
 export type SubscriptionPatch = Partial<NewSubscription>
 
-export type NotificationType = 'payment_due' | 'payday' | 'goal' | 'mission' | 'split'
+export type NotificationType = 'payment_due' | 'payday' | 'goal' | 'mission' | 'split' | 'bill_due'
 
 export interface ScoreSnapshot {
   user_id: string

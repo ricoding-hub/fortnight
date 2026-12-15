@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { sinColumnasFaltantes } from '@/lib/esquema'
 import { useAuth } from '@/hooks/useAuth'
 import type { UserConfig } from '@/types'
 
@@ -64,11 +65,12 @@ export function useConfig() {
   async function update(patch: ConfigPatch) {
     if (!user) throw new Error('Not authenticated')
     const updatedAt = new Date().toISOString()
-    const { error: err } = await supabase.from('user_config').upsert({
-      user_id: user.id,
-      ...patch,
-      updated_at: updatedAt,
-    })
+    // Sin la migración 042 no existe `notif_prestamos`: se guarda lo demás.
+    const { error: err } = await sinColumnasFaltantes(
+      (f) => supabase.from('user_config').upsert(f),
+      { user_id: user.id, ...patch, updated_at: updatedAt },
+      ['notif_prestamos', 'accounts_first', 'loan_order'],
+    )
     if (err) throw err
     setData((prev) =>
       prev
