@@ -14,7 +14,40 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Planned
 - Dark mode
 - Multi-currency support
-- Push notifications (post-iOS PWA limitation resolution)
+
+---
+
+## [1.22.0] — 2026-12-15
+
+Servidor MCP, fase 0: OAuth, consentimiento y la primera herramienta.
+
+### Added
+- `api/mcp.ts`: servidor MCP (Streamable HTTP sin estado, mcp-handler 2.5) en
+  `https://fortnight-ricoding.vercel.app/api/mcp`, con la herramienta
+  `listar_cuentas` (sólo lectura).
+- Metadata RFC 9728 en `/.well-known/oauth-protected-resource` y
+  `/.well-known/oauth-protected-resource/api/mcp`, servida por la misma función.
+- Validación de tokens OAuth 2.1 de Supabase por JWKS: emisor, vencimiento,
+  `client_id` obligatorio (los tokens de la PWA se rechazan), recurso
+  (`aud` o `fortnight_recurso`) y conexión activa.
+- Pantalla `/oauth/consent` en la PWA: cliente, dominio de regreso y permiso
+  («Sólo lectura» o «Leer y registrar»). Sin sesión guarda la solicitud
+  15 minutos y regresa después de iniciar sesión.
+- Migración `044_mcp.sql`: `mcp_conexiones`, `mcp_ajustes`,
+  `fortnight_access_token_hook`, `mcp_conexion_actual()` y políticas
+  restrictivas que dejan fuera a los clientes OAuth de `syncfy_credentials`,
+  `push_subscriptions`, `push_llaves` y de escribir en `profiles`.
+- `src/dominio/`: lógica pura compartida entre la PWA y `api/`
+  (`fechas`, `cicloTarjeta`).
+- `docs/mcp.md`: arquitectura, decisiones y pasos en los paneles.
+
+### Security
+- El camino del MCP nunca usa la service role: cada petición usa el token del
+  usuario y RLS. Una prueba lo verifica.
+
+---
+
+> Las versiones 0.2.0 a 1.21.0 están en la app (Perfil → Acerca de → Historial de versiones).
 
 ---
 

@@ -93,7 +93,7 @@ if [ -n "$REPARACIONES" ]; then
   done
   for b in a c cp; do
     echo "  [$b] escrituras tras reparar:"
-    salida=$( { "${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql"; [ -f "$PRU/push.sql" ] && "${PSQL[@]}" -d "$b" -f "$PRU/push.sql"; } 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
+    salida=$( { "${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql"; [ -f "$PRU/push.sql" ] && "${PSQL[@]}" -d "$b" -f "$PRU/push.sql"; [ -f "$PRU/mcp.sql" ] && "${PSQL[@]}" -d "$b" -f "$PRU/mcp.sql"; } 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
     echo "$salida"
     echo "$salida" | grep -q FALLA && FALLOS=$((FALLOS+1))
   done
@@ -185,7 +185,7 @@ malos=$("${PSQL[@]}" -d d -At -c "
     select 'migración ' || key from e, jsonb_each(e.j->'migraciones') where value = 'false'
   ) x")
 espera "y la verificación queda limpia${malos:+ (falla: $malos)}" '[ -z "$malos" ]'
-salida=$( { "${PSQL[@]}" -d d -f "$PRU/escrituras.sql"; "${PSQL[@]}" -d d -f "$PRU/push.sql"; } 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
+salida=$( { "${PSQL[@]}" -d d -f "$PRU/escrituras.sql"; "${PSQL[@]}" -d d -f "$PRU/push.sql"; "${PSQL[@]}" -d d -f "$PRU/mcp.sql"; } 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
 echo "$salida" | grep FALLA
 espera "todas las escrituras de la app pasan" '! echo "$salida" | grep -q FALLA'
 

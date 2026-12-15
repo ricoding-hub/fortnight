@@ -11,7 +11,15 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api|assets|icons|splash|screenshots|favicon|manifest|sw\\.js|push-sw\\.js|registerSW\\.js|workbox-).*)",
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/mcp?metadata=1"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/:ruta*",
+      "destination": "/api/mcp?metadata=1"
+    },
+    {
+      "source": "/((?!api|\\.well-known|assets|icons|splash|screenshots|favicon|manifest|sw\\.js|push-sw\\.js|registerSW\\.js|workbox-).*)",
       "destination": "/index.html"
     }
   ],
@@ -101,6 +109,9 @@
   ],
   "functions": {
     "api/cron/payment-alerts.ts": {
+      "maxDuration": 60
+    },
+    "api/mcp.ts": {
       "maxDuration": 60
     }
   }
