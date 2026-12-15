@@ -57,3 +57,23 @@ jobs:
             exit 0
           fi
           bash scripts/aplicar-migraciones.sh
+      - name: Verificar el estado de la base (sólo lectura)
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          [ -z "$DATABASE_URL" ] && exit 0
+          estado=$(psql "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "select public.fortnight_estado_esquema()")
+          echo "Estado: $estado"
+          malos=$(psql "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "
+            with e as (select public.fortnight_estado_esquema() as j)
+            select string_agg(k, ', ') from (
+              select key as k from e, jsonb_each(e.j) where value = 'false'
+              union all
+              select 'migración ' || key from e, jsonb_each(e.j->'migraciones') where value = 'false'
+            ) x")
+          if [ -n "$malos" ]; then
+            echo "::error::La base tiene puntos en ✗: $malos"
+            exit 1
+          fi
+          echo "✓ La base está al día."
+

@@ -125,6 +125,19 @@ if [ -n "$REPARACION" ] && [ -f "$TMP/rep-a.txt" ]; then
   d=$(diff <(sort "$TMP/rep-a.txt") <(sort "$TMP/foto-ap1.txt") | grep -c '^[<>]')
   espera "y queda igual a la base correcta reparada (diferencias: $d)" '[ "$d" = 0 ]'
 fi
+# La misma consulta que el paso «Verificar» del workflow.
+malos=$("${PSQL[@]}" -d ap1 -At -c "
+  with e as (select public.fortnight_estado_esquema() as j)
+  select string_agg(k, ', ') from (
+    select key as k from e, jsonb_each(e.j) where value = 'false'
+    union all
+    select 'migración ' || key from e, jsonb_each(e.j->'migraciones') where value = 'false'
+  ) x")
+espera "la verificación del workflow no encuentra nada en ✗" '[ -z "$malos" ]'
+"${PSQL[@]}" -d ap1 -c "alter table public.transactions drop constraint transactions_type_check" >/dev/null
+malos=$("${PSQL[@]}" -d ap1 -At -c "with e as (select public.fortnight_estado_esquema() as j) select string_agg(key, ', ') from e, jsonb_each(e.j) where value = 'false'")
+espera "y sí detecta una regla dañada ($malos)" '[ "$malos" = tipos_de_movimiento ]'
+"${PSQL[@]}" -d ap1 -f "$REPARACION" >/dev/null 2>&1
 salida=$(DATABASE_URL=$(url ap1) bash "$APLICAR" 2>&1); r=$?
 espera "una segunda corrida no aplica nada" '[ $r = 0 ] && echo "$salida" | grep -q "ya estaba al día"'
 
