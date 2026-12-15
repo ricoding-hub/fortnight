@@ -198,8 +198,8 @@ export function SubscriptionFormModal({ mode, onClose, onCreate, onUpdate }: Pro
         toast.success(t.actualizado, payload.name)
       }
       onClose()
-    } catch {
-      toast.error('Error al guardar', 'Intenta de nuevo')
+    } catch (err) {
+      toast.fallo('No se guardó', err)
     }
   }
 

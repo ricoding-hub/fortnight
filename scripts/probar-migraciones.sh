@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Reproduce la base en un Postgres local y prueba las migraciones.
+#
+#   A  = 001→039 en orden (la base correcta)
+#   C  = 001→033 en orden, y luego 039→001 al revés, cada archivo en su propia
+#        transacción (como el SQL Editor de Supabase). Es lo que hizo Richy.
+#   C' = igual, pero un archivo que falla deja aplicado lo que corrió antes del error.
+#
+# A cada escenario se le corren las escrituras reales de la app
+# (supabase/pruebas/escrituras.sql) y, si existe, la migración de reparación;
+# al final las definiciones deben quedar iguales a las de A.
+#
+# Uso: scripts/probar-migraciones.sh            (necesita PostgreSQL 16 local)
+set -uo pipefail
+
+RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
+MIG="$RAIZ/supabase/migrations"
+PRU="$RAIZ/supabase/pruebas"
+PGBIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+TMP="$(mktemp -d)"
+DATOS="$TMP/datos"
+PUERTO="${PUERTO:-55432}"
+REPARACION="${REPARACION:-$(ls "$MIG"/040_*.sql 2>/dev/null | head -1)}"
+FALLOS=0
+
+como_pg() { if [ "$(id -u)" = 0 ]; then su postgres -s /bin/bash -c "$*"; else bash -c "$*"; fi; }
+chmod 777 "$TMP"
+como_pg "'$PGBIN/initdb' -D '$DATOS' -U postgres -A trust >/dev/null"
+como_pg "'$PGBIN/pg_ctl' -D '$DATOS' -o '-p $PUERTO -k $TMP -c listen_addresses=' -l '$TMP/pg.log' -w start >/dev/null"
+trap 'como_pg "\"$PGBIN/pg_ctl\" -D \"$DATOS\" -m immediate stop >/dev/null 2>&1"; rm -rf "$TMP"' EXIT
+
+PSQL=("$PGBIN/psql" -h "$TMP" -p "$PUERTO" -U postgres -X -q -v ON_ERROR_STOP=1)
+nueva() { "${PSQL[@]}" -d postgres -c "create database $1" && "${PSQL[@]}" -d "$1" -f "$PRU/stubs.sql" >/dev/null 2>&1; }
+correr() { # base archivo [atomico]
+  local args=("${PSQL[@]}" -d "$1")
+  [ "${3:-1}" = 1 ] && args+=(-1)
+  "${args[@]}" -f "$2" >/dev/null 2>"$TMP/err" && echo ok || { echo "falla: $(grep -m1 ERROR "$TMP/err" | cut -c1-110)"; }
+}
+foto() { "${PSQL[@]}" -d "$1" -At -f "$PRU/foto.sql" > "$TMP/foto-$1.txt"; }
+
+archivos() { ls "$MIG"/0[0-3][0-9]_*.sql | sort; }
+
+echo "== A: 001→039 en orden"
+nueva a
+for f in $(archivos); do r=$(correr a "$f"); [ "$r" = ok ] || { echo "  $(basename "$f"): $r"; FALLOS=$((FALLOS+1)); }; done
+"${PSQL[@]}" -d a -f "$PRU/datos.sql" >/dev/null
+foto a
+
+for esc in c cp; do
+  atom=1; [ "$esc" = cp ] && atom=0
+  echo; echo "== $( [ $esc = c ] && echo C || echo "C'" ): 001→033 en orden, luego 039→001 al revés $( [ $atom = 1 ] && echo '(cada archivo atómico)' || echo '(sin transacción)')"
+  nueva $esc
+  for f in $(archivos | awk -F/ '{print $NF}' | awk '$0 <= "033_~"'); do correr $esc "$MIG/$f" >/dev/null; done
+  "${PSQL[@]}" -d $esc -f "$PRU/datos.sql" >/dev/null
+  for f in $(archivos | sort -r); do echo "  $(basename "$f" .sql): $(correr $esc "$f" $atom)"; done | grep -v ': ok$' | sed 's/^/  falla al revés → /' | head -40
+  foto $esc
+  echo "  diferencias con A (lo que el orden inverso dejó distinto):"
+  diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-$esc.txt") | grep '^[<>]' | cut -c1-160 | sed 's/^/    /' | head -60
+done
+
+echo; echo "== Repetir 019 y 030→039 (lo que la app puede copiar) sobre la base correcta no cambia nada"
+"${PSQL[@]}" -d postgres -c "create database rep template a" >/dev/null 2>&1 || { nueva rep; for f in $(archivos); do correr rep "$f" >/dev/null; done; }
+for f in $(archivos | awk -F/ '{print $NF}' | grep -E '^(019|03[0-9])_'); do r=$(correr rep "$MIG/$f"); [ "$r" = ok ] || { echo "  $f: $r"; FALLOS=$((FALLOS+1)); }; done
+foto rep
+n=$(diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-rep.txt") | grep -c '^[<>]')
+echo "  diferencias: $n"; diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-rep.txt") | grep '^[<>]' | cut -c1-160 | sed 's/^/    /' | head -10
+[ "$n" = 0 ] || FALLOS=$((FALLOS+1))
+
+echo; echo "== Escrituras de la app"
+for b in a c cp; do
+  echo "  [$b]"
+  "${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql" 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /'
+done
+
+if [ -n "$REPARACION" ]; then
+  echo; echo "== Con la reparación $(basename "$REPARACION")"
+  for b in a c cp; do
+    r1=$(correr $b "$REPARACION"); r2=$(correr $b "$REPARACION")
+    foto $b
+    d=$(diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-$b.txt") | grep -c '^[<>]')
+    echo "  [$b] primera vez: $r1 · segunda vez: $r2 · diferencias con A+040: (se compara abajo)"
+    cp "$TMP/foto-$b.txt" "$TMP/rep-$b.txt"
+    [ "$r1" = ok ] && [ "$r2" = ok ] || FALLOS=$((FALLOS+1))
+  done
+  for b in c cp; do
+    n=$(diff <(sort "$TMP/rep-a.txt") <(sort "$TMP/rep-$b.txt") | grep -c '^[<>]')
+    echo "  [$b] tras reparar, diferencias con A reparada: $n"
+    diff <(sort "$TMP/rep-a.txt") <(sort "$TMP/rep-$b.txt") | grep '^[<>]' | cut -c1-160 | sed 's/^/    /' | head -20
+    [ "$n" = 0 ] || FALLOS=$((FALLOS+1))
+  done
+  for b in a c cp; do
+    echo "  [$b] escrituras tras reparar:"
+    salida=$("${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql" 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
+    echo "$salida"
+    echo "$salida" | grep -q FALLA && FALLOS=$((FALLOS+1))
+  done
+
+  echo; echo "== Diagnóstico de la app (fortnight_estado_esquema)"
+  estado() { "${PSQL[@]}" -d c -At -c "set role authenticated; select public.fortnight_estado_esquema() - 'migraciones' - 'version' = '$1'::jsonb and not exists (select 1 from jsonb_each(public.fortnight_estado_esquema()->'migraciones') e(k, v) where v = 'false'), public.fortnight_estado_esquema() - 'migraciones';"; }
+  bien='{"crear_grupos": true, "saldo_al_editar": true, "tipos_de_movimiento": true}'
+  mal='{"crear_grupos": false, "saldo_al_editar": false, "tipos_de_movimiento": false}'
+  r=$(estado "$bien"); echo "  reparada: ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
+  # Volver a dañarla: la 002 y la 022 otra vez, y sin regla de tipos (lo que deja la 006 a medias).
+  for f in 002 022; do correr c "$(ls "$MIG"/${f}_*.sql)" >/dev/null; done
+  "${PSQL[@]}" -d c -c "alter table public.transactions drop constraint transactions_type_check" >/dev/null
+  r=$(estado "$mal"); echo "  dañada otra vez (002, 022, sin regla de tipos): ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
+  correr c "$REPARACION" >/dev/null
+  r=$(estado "$bien"); echo "  y otra vez la 040: ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
+fi
+
+echo
+[ "$FALLOS" = 0 ] && echo "✓ migraciones: sin fallas" || echo "✗ migraciones: $FALLOS falla(s)"
+exit $([ "$FALLOS" = 0 ] && echo 0 || echo 1)

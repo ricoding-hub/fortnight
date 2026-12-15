@@ -296,9 +296,8 @@ export function InstallmentFields({
       }
       onDone()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : (err as { message?: string })?.message ?? 'Error desconocido'
-      setSaveError(msg)
-      toast.error('Error al guardar', msg)
+      const x = toast.fallo('No se guardó la compra a meses', err)
+      setSaveError(x.codigo ? `${x.detalle} (código ${x.codigo})` : x.detalle)
     }
   }
 

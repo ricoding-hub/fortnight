@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react'
 import type { useLoans, NewLoan, LoanPatch } from '@/hooks/useLoans'
 import { useToast } from '@/hooks/useToast'
-import { errorMessage } from '@/lib/errorMessage'
 import { AbonoModal, MarkPaidModal } from '@/components/split/LoanActionModals'
 import { LoanDetailModal } from '@/components/split/LoanDetailModal'
 import { LoanFormModal } from '@/components/split/LoanFormModal'
@@ -56,7 +55,7 @@ export function useLoanActions(options: Options) {
       await afterMutation?.()
       toast.success(ok[0], ok[1])
     } catch (e) {
-      toast.error(fail, errorMessage(e))
+      toast.fallo(fail, e)
     }
   }
 

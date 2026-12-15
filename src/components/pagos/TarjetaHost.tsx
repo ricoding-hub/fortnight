@@ -48,7 +48,12 @@ function TarjetaAbierta({ accountId, vista, monto }: { accountId: string; vista:
       conCorrecciones={conCorrecciones}
       onClose={cerrar}
       onPagar={(m) => abrirPago(accountId, m)}
-      onSeguir={(seguir) => update(accountId, { track_statement: seguir })}
+      onSeguir={async (seguir) => {
+        const sinGuardar = await update(accountId, { track_statement: seguir })
+        if (sinGuardar.length) {
+          throw new Error('Para calcular el estado de cuenta, a tu base le falta la migración 039. Abre Perfil → Acerca de → Estado de la base.')
+        }
+      }}
     />
   )
 }

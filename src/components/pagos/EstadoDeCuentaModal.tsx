@@ -46,7 +46,7 @@ export function EstadoDeCuentaModal({ tarjeta, estados, conCorrecciones, onClose
       await onSeguir(valor)
       toast.success(valor ? 'Estado de cuenta encendido' : 'Modo ligero', tarjeta.name)
     } catch (err) {
-      toast.error('No se pudo cambiar', err instanceof Error ? err.message : 'Inténtalo de nuevo')
+      toast.fallo('No se pudo cambiar', err)
     } finally {
       setCambiando(false)
     }
@@ -260,7 +260,7 @@ function Corregir({ tarjeta, estado }: { tarjeta: Account; estado: EstadoDeCuent
             onClick={() =>
               void quitarCorreccion(tarjeta.id, estado.corte)
                 .then(() => toast.success('Se usa el cálculo de la app', ''))
-                .catch(() => toast.error('No se pudo guardar', 'Inténtalo de nuevo'))
+                .catch((err: unknown) => toast.fallo('No se pudo guardar', err))
             }
             className="min-h-[40px] text-[13px] font-semibold text-text-secondary"
           >

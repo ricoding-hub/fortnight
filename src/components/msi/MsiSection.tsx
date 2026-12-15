@@ -90,7 +90,7 @@ export function MsiSection({ accounts, updateBalance }: MsiSectionProps) {
 
   const notificar = (p: Promise<unknown>, ok?: [string, string]) =>
     p.then(() => ok && toast.success(...ok)).catch((e: unknown) => {
-      toast.error('No se pudo guardar', e instanceof Error ? e.message : 'Inténtalo de nuevo')
+      toast.fallo('No se pudo guardar', e)
       throw e
     })
 

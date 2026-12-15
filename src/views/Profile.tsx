@@ -161,8 +161,8 @@ export function Profile() {
     try {
       await updateNickname(nickname.trim())
       toast.success('Sobrenombre actualizado', 'Así te verán en toda la app')
-    } catch {
-      toast.error('Error', 'No se pudo guardar el sobrenombre')
+    } catch (err) {
+      toast.fallo('No se guardó el sobrenombre', err)
     }
   }
 
@@ -220,12 +220,12 @@ export function Profile() {
       ...values,
       pay_reference: values.pay_reference || null,
       pay_amount: moneyOr(values.pay_amount, 0),
-    }).catch(() => {
+    }).catch((err: unknown) => {
       lastSavedRef.current = ''
       const now = Date.now()
       if (now - lastErrorAtRef.current > 5000) {
         lastErrorAtRef.current = now
-        toast.error('No se pudo guardar', 'Reintenta en unos segundos')
+        toast.fallo('No se pudo guardar', err)
       }
     })
   }, [getValues, update, toast])
@@ -330,8 +330,7 @@ export function Profile() {
     } catch (e) {
       // Surface the REAL error — the old generic copy blamed image size
       // while the actual failure was a missing bucket/policy.
-      const message = e instanceof Error ? e.message : 'Inténtalo de nuevo.'
-      toast.error('Error al subir foto', message)
+      toast.fallo('No se subió la foto', e)
     } finally {
       setUploadingAvatar(false)
     }

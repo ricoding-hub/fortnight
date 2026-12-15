@@ -1,9 +1,10 @@
 {
   "name": "fortnight",
   "private": true,
-  "version": "1.19.0",
+  "version": "1.19.1",
   "type": "module",
   "scripts": {
+    "test:migraciones": "bash scripts/probar-migraciones.sh",
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/check-bundle.mjs",
     "lint": "eslint .",

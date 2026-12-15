@@ -27,8 +27,9 @@ export type AccountFormMode =
 interface AccountFormModalProps {
   mode: AccountFormMode
   onClose: () => void
-  onCreate: (account: NewAccount) => Promise<void>
-  onUpdate: (id: string, patch: AccountPatch) => Promise<void>
+  /** Devuelven lo elegido que no se pudo guardar por falta de migración. */
+  onCreate: (account: NewAccount) => Promise<string[] | void>
+  onUpdate: (id: string, patch: AccountPatch) => Promise<string[] | void>
   onDelete: (id: string) => Promise<void>
 }
 
@@ -105,7 +106,7 @@ export function AccountFormModal({
   const toast = useToast()
   const isCreate = mode.kind === 'create'
   const isSynced = mode.kind === 'edit' && mode.account.source === 'syncfy'
-  const [submitError, setSubmitError] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const [logoPickerOpen, setLogoPickerOpen] = useState(false)
 
   const [color, setColor] = useState<string | null>(
@@ -115,6 +116,7 @@ export function AccountFormModal({
     mode.kind === 'edit' ? mode.account.logo_domain : null,
   )
   // Estado de cuenta calculado: apagado por omisión (modo ligero).
+  const minAntes = mode.kind === 'edit' && mode.account.min_payment_pct != null ? String(mode.account.min_payment_pct) : ''
   const seguirAntes = mode.kind === 'edit' ? !!mode.account.track_statement : false
   const [seguir, setSeguir] = useState(seguirAntes)
 
@@ -176,20 +178,24 @@ export function AccountFormModal({
   const dinero = (s: string) => (s.trim() === '' ? null : parseMoneyInput(s))
 
   async function onSubmit(values: AccountFormValues) {
-    setSubmitError(false)
+    setSubmitError(null)
     const creditFields = {
       credit_limit: isCredit ? dinero(values.credit_limit) : null,
       cut_day: isCredit ? num(values.cut_day) : null,
       payment_due_day: isCredit && dueDateMode === 'fixed_day' ? num(values.payment_due_day) : null,
       payment_grace_days: isCredit && dueDateMode === 'grace_days' ? num(values.payment_grace_days) : null,
       // Vacío = el que usa casi todo banco (1.5 %): el estado de cuenta lo supone.
-      min_payment_pct: isCredit ? dinero(values.min_payment_pct) : null,
+      // Sólo en tarjetas y sólo si cambió, como `track_statement`: en v1.19 iba
+      // en toda cuenta (null en débito) y una base sin esa columna rechazaba el
+      // alta entera.
+      ...(isCredit && values.min_payment_pct !== minAntes ? { min_payment_pct: dinero(values.min_payment_pct) } : {}),
       // Sólo viaja si cambió: así una base sin la migración 039 guarda lo demás.
       ...(isCredit && seguir !== seguirAntes ? { track_statement: seguir } : {}),
     }
+    let sinGuardar: string[] | void
     try {
       if (mode.kind === 'create') {
-        await onCreate({
+        sinGuardar = await onCreate({
           name: values.name.trim(),
           type,
           balance: moneyOr(values.balance, 0),
@@ -199,7 +205,7 @@ export function AccountFormModal({
         })
         toast.success('Cuenta creada', `La cuenta ${values.name.trim()} fue creada`)
       } else {
-        await onUpdate(mode.account.id, {
+        sinGuardar = await onUpdate(mode.account.id, {
           name: values.name.trim(),
           color,
           logo_domain: logoDomain,
@@ -207,12 +213,19 @@ export function AccountFormModal({
         })
         toast.success('Cuenta actualizada', 'Los cambios han sido guardados')
       }
+      if (sinGuardar && sinGuardar.length) {
+        toast.warning(
+          `Se guardó sin ${sinGuardar.join(' ni ')}`,
+          'A tu base le falta una actualización. Abre Perfil → Acerca de → Estado de la base.',
+          9000,
+        )
+      }
       onClose()
     } catch (err) {
-      setSubmitError(true)
-      // Mensajes nuestros (p. ej. «corre la migración 039») sí se muestran.
-      const propio = err instanceof Error && /migración/.test(err.message) ? err.message : null
-      toast.error('Error al guardar', propio ?? 'Hubo un problema al guardar la cuenta')
+      // La causa real (red, sesión, migración que falta…) con su código, en el
+      // aviso y bajo el botón: antes era «Hubo un problema» y nada más.
+      const x = toast.fallo('No se guardó la cuenta', err)
+      setSubmitError(x.codigo ? `${x.detalle} (código ${x.codigo})` : x.detalle)
     }
   }
 
@@ -222,14 +235,14 @@ export function AccountFormModal({
       ? `¿Eliminar ${mode.account.name}? Se eliminará la cuenta y su historial de movimientos importados.`
       : `¿Eliminar ${mode.account.name}?`
     if (!window.confirm(confirmMsg)) return
-    setSubmitError(false)
+    setSubmitError(null)
     try {
       await onDelete(mode.account.id)
       toast.success('Cuenta eliminada', `La cuenta ${mode.account.name} fue eliminada`)
       onClose()
-    } catch {
-      setSubmitError(true)
-      toast.error('Error al eliminar', 'Hubo un problema al eliminar la cuenta')
+    } catch (err) {
+      const x = toast.fallo('No se eliminó la cuenta', err)
+      setSubmitError(x.codigo ? `${x.detalle} (código ${x.codigo})` : x.detalle)
     }
   }
 
@@ -512,8 +525,8 @@ export function AccountFormModal({
         )}
 
         {submitError && (
-          <p className="text-xs text-debt">
-            No se pudo guardar. Intenta de nuevo.
+          <p role="alert" className="text-xs text-debt">
+            {submitError}
           </p>
         )}
 

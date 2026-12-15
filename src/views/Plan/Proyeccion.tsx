@@ -371,7 +371,7 @@ export function Proyeccion() {
               await marcarMes(id, n, 'paid')
               toast.success('Mensualidad pagada', `La ${n} quedó marcada`)
             } catch (e) {
-              toast.error('No se pudo marcar', e instanceof Error ? e.message : 'Inténtalo de nuevo')
+              toast.fallo('No se pudo marcar', e)
             }
           }}
           onVerPlan={(id) => void navigate(`/cuentas/msi?msi=${id}`)}

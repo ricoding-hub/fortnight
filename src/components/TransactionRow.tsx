@@ -72,9 +72,9 @@ export function TransactionRow({
     try {
       await onDelete(transaction.id)
       toast.success('Movimiento eliminado', 'El registro ha sido borrado')
-    } catch {
+    } catch (err) {
       setOffset(0)
-      toast.error('Error', 'No se pudo eliminar el movimiento')
+      toast.fallo('No se eliminó el movimiento', err)
     }
   }
 

@@ -146,8 +146,8 @@ export function MisCuentas() {
   async function handleMove(id: string, direction: -1 | 1) {
     try {
       await move(id, direction)
-    } catch {
-      toast.error('Error', 'No se pudo reordenar la cuenta')
+    } catch (err) {
+      toast.fallo('No se reordenó la cuenta', err)
     }
   }
 
@@ -190,8 +190,8 @@ export function MisCuentas() {
   async function cambiarPrimero(v: AccountType) {
     try {
       await setPrimero(v)
-    } catch {
-      toast.error('Error', 'No se pudo guardar el orden')
+    } catch (err) {
+      toast.fallo('No se guardó el orden', err)
     }
   }
 

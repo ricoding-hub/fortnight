@@ -1,5 +1,7 @@
-import { useNavigate } from 'react-router-dom'
+import { lazy, Suspense, useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  IconDatabase,
   IconChevronLeft,
   IconBrandGithub,
   IconShieldLock,
@@ -29,7 +31,15 @@ const BARRA = {
   translucida: 'Barra superior: translúcida. Reinstala la app para quitar la franja borrosa',
 } as const
 
+// Trae el SQL de reparación: sólo se carga al abrir Acerca de.
+const EstadoBase = lazy(() => import('@/components/EstadoBase'))
+
 export function AcercaDe() {
+  const { hash } = useLocation()
+  // Desde el aviso de Inicio se llega directo a «Estado de la base».
+  useEffect(() => {
+    if (hash === '#estado-base') document.getElementById('estado-base')?.scrollIntoView({ block: 'start' })
+  }, [hash])
   const navigate = useNavigate()
   // Diagnóstico de la franja borrosa de iOS: dice con qué ajuste quedó instalada.
   const barra = isIOS() ? BARRA[modoBarra()] : null
@@ -74,6 +84,16 @@ export function AcercaDe() {
             </p>
             {barra && <p className="mt-1 text-xs text-white/80">{barra}</p>}
           </div>
+        </div>
+      </div>
+
+      {/* Estado de la base: qué le falta y cómo repararla */}
+      <div id="estado-base" className="scroll-mt-4">
+        <SectionHeader icon={IconDatabase}>Estado de la base</SectionHeader>
+        <div className="px-4">
+          <Suspense fallback={<Card className="text-[13px] text-text-secondary">Revisando tu base…</Card>}>
+            <EstadoBase />
+          </Suspense>
         </div>
       </div>
 
@@ -132,9 +152,19 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.19.1"
+            date="15 dic 2026"
+            current
+            notes={[
+              'Si algo no se guarda, la app ahora dice por qué (sin conexión, sesión vencida, a tu base le falta una actualización…) con su código, en vez de «Hubo un problema al guardar»',
+              'Nuevo «Estado de la base» en Acerca de: revisa si a tu base de Supabase le falta alguna actualización o si quedó en desorden, y te da el SQL para repararla, archivo por archivo. Si algo falta, Inicio te avisa con una línea',
+              'Reparación 040: si corriste las migraciones de la más nueva a la más vieja, la base quedaba con reglas viejas. Pagar una tarjeta fallaba, editar un movimiento no ajustaba el saldo y crear un grupo fallaba. Correr la 040 lo deja todo como debe',
+              'Una cuenta se guarda aunque a tu base le falte una columna opcional; si era algo que elegiste (como el estado de cuenta), te dice qué actualización falta',
+            ]}
+          />
+          <VersionRow
             version="1.19.0"
             date="1 nov 2026"
-            current
             notes={[
               'El estado de cuenta ahora es opcional, por tarjeta, y viene apagado. Sin él, la app usa sólo tus saldos y fechas: el aviso de Inicio dice cuándo vence tu tarjeta y "Pagar" te deja poner el monto que quieras, sin cifras calculadas que no cuadran cuando no registras todo',
               'Si registras todos los movimientos de una tarjeta, enciende "Calcular mi estado de cuenta" al editarla o desde su estado de cuenta. Encendido tienes el pago para no generar intereses, lo que te falta y tus MSI marcados con tus pagos (primero lo más viejo, como el banco). Apagado, tus MSI avanzan por fechas',

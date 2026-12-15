@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { avisarCambioEnTarjetas } from '@/lib/avisoTarjetas'
-import { esColumnaFaltante } from '@/lib/esquema'
+import { esColumnaFaltante, sinColumnasFaltantes } from '@/lib/esquema'
 import { toKey } from '@/lib/calendar'
 import { useAuth } from '@/hooks/useAuth'
 import type { Account } from '@/types'
@@ -25,17 +25,20 @@ export interface NewAccount {
   track_statement?: boolean
 }
 
-const SIN_039 = 'Para seguir el estado de cuenta de una tarjeta, corre la migración 039 en Supabase.'
-
 /**
- * Sin la migración 039 no existe `track_statement`. Apagado es lo mismo que no
- * tenerla: se guarda lo demás. Encendido no se puede fingir: se dice.
+ * Columnas de `accounts` que llegaron con una migración y sin las que una cuenta
+ * se puede guardar igual. Si la base no las tiene, se guardan las demás.
  */
-function sinSeguimiento<T extends { track_statement?: boolean }>(fila: T): Omit<T, 'track_statement'> | null {
-  if (fila.track_statement) return null
-  const { track_statement: _t, ...resto } = fila
-  void _t
-  return resto
+const OPCIONALES = ['min_payment_pct', 'track_statement', 'cost_type', 'apr', 'prepay_buffer', 'logo_domain', 'sort_order']
+
+/** Lo que la persona eligió y no se pudo guardar por falta de migración. */
+const ELEGIDO: Record<string, (v: unknown) => string | null> = {
+  track_statement: (v) => (v ? 'el estado de cuenta (migración 039)' : null),
+  min_payment_pct: (v) => (v != null ? 'el pago mínimo (migración 019)' : null),
+  logo_domain: (v) => (v ? 'el logo del banco (migración 015)' : null),
+}
+function noGuardado(omitidas: string[], fila: Record<string, unknown>): string[] {
+  return omitidas.map((c) => ELEGIDO[c]?.(fila[c]) ?? null).filter((x): x is string => !!x)
 }
 
 export type AccountPatch = Partial<NewAccount>
@@ -134,42 +137,30 @@ export function useAccounts() {
     }
     setData((prev) => [...prev, optimistic])
     const fila = { ...account, user_id: user.id, sort_order: maxSort + 1 }
-    let { error: err } = await supabase.from('accounts').insert(fila)
-    if (err && 'track_statement' in fila && esColumnaFaltante(err)) {
-      const resto = sinSeguimiento(fila)
-      if (!resto) {
-        setData((prev) => prev.filter((a) => a.id !== tempId))
-        throw new Error(SIN_039)
-      }
-      ;({ error: err } = await supabase.from('accounts').insert(resto))
-    }
+    const { error: err, omitidas } = await sinColumnasFaltantes((f) => supabase.from('accounts').insert(f), fila, OPCIONALES)
     if (err) {
       setData((prev) => prev.filter((a) => a.id !== tempId))
       throw err
     }
+    if (account.type === 'credit') avisarCambioEnTarjetas()
+    return noGuardado(omitidas, fila as Record<string, unknown>)
   }
 
   async function update(id: string, patch: AccountPatch) {
     const prev = data.find((a) => a.id === id)
     const now = new Date().toISOString()
     setData((cur) => cur.map((a) => (a.id === id ? { ...a, ...patch, updated_at: now } : a)))
-    let { error: err } = await supabase
-      .from('accounts')
-      .update({ ...patch, updated_at: now })
-      .eq('id', id)
-    if (err && 'track_statement' in patch && esColumnaFaltante(err)) {
-      const resto = sinSeguimiento(patch)
-      if (!resto) {
-        if (prev) setData((cur) => cur.map((a) => (a.id === id ? prev : a)))
-        throw new Error(SIN_039)
-      }
-      ;({ error: err } = await supabase.from('accounts').update({ ...resto, updated_at: now }).eq('id', id))
-    }
+    const { error: err, omitidas } = await sinColumnasFaltantes(
+      (f) => supabase.from('accounts').update(f).eq('id', id),
+      { ...patch, updated_at: now },
+      OPCIONALES,
+    )
     if (err) {
       if (prev) setData((cur) => cur.map((a) => (a.id === id ? prev : a)))
       throw err
     }
     if ('track_statement' in patch) avisarCambioEnTarjetas()
+    return noGuardado(omitidas, patch as Record<string, unknown>)
   }
 
   async function deleteAccount(id: string) {

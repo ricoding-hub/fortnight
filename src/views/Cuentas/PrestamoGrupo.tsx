@@ -207,7 +207,7 @@ export function PrestamoGrupo() {
       setCropSrc(null)
       toast.success('Foto del grupo actualizada', 'Todos los miembros la verán')
     } catch (err) {
-      toast.error('Error al subir foto', err instanceof Error ? err.message : 'Inténtalo de nuevo.')
+      toast.fallo('No se subió la foto', err)
     } finally {
       setUploadingGroupImage(false)
     }
@@ -223,8 +223,8 @@ export function PrestamoGrupo() {
         'Préstamos sincronizados',
         `${n} préstamo${n === 1 ? '' : 's'} ahora ${n === 1 ? 'es un gasto compartido' : 'son gastos compartidos'} de la conexión`,
       )
-    } catch {
-      toast.error('Error', 'No se pudieron sincronizar los préstamos')
+    } catch (err) {
+      toast.fallo('No se sincronizaron los préstamos', err)
     } finally {
       setSyncing(false)
     }
@@ -385,8 +385,8 @@ export function PrestamoGrupo() {
     try {
       await deleteExpense(deletingExpense.id)
       toast.success('Gasto eliminado', `El gasto fue eliminado de la ${noun}`)
-    } catch {
-      toast.error('Error', 'No se pudo eliminar el gasto')
+    } catch (err) {
+      toast.fallo('No se eliminó el gasto', err)
     }
     setDeletingExpense(null)
   }
@@ -396,8 +396,8 @@ export function PrestamoGrupo() {
     try {
       await deleteSettlement(deletingSettlement.id)
       toast.success('Liquidación eliminada', `Los balances de la ${noun} fueron restaurados`)
-    } catch {
-      toast.error('Error', 'No se pudo eliminar la liquidación')
+    } catch (err) {
+      toast.fallo('No se eliminó la liquidación', err)
     }
     setDeletingSettlement(null)
   }
@@ -411,8 +411,8 @@ export function PrestamoGrupo() {
         'Los préstamos que se habían sincronizado vuelven a tu lista',
       )
       void navigate('/prestamos')
-    } catch {
-      toast.error('Error', `No se pudo eliminar la ${noun}`)
+    } catch (err) {
+      toast.fallo(`No se eliminó la ${noun}`, err)
     }
   }
 
@@ -422,8 +422,8 @@ export function PrestamoGrupo() {
       await leaveGroup(groupId)
       toast.success('Saliste del grupo', 'Ya no verás su actividad')
       void navigate('/prestamos')
-    } catch {
-      toast.error('Error', 'No se pudo salir del grupo')
+    } catch (err) {
+      toast.fallo('No pudiste salir del grupo', err)
     }
     // Note: leaving is only offered for 3+ groups (canLeave excludes isDirect).
   }

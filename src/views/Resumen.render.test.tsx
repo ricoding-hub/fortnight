@@ -99,8 +99,11 @@ async function montar(
   tablas: Filas,
   errores: Record<string, { message: string; code?: string }> = {},
   ruta: '/' | '/plan/proyeccion' = '/',
+  prepara?: (d: typeof doble) => void,
 ) {
   doble = crearSupabaseDoble({ tablas, errores })
+  prepara?.(doble)
+  ;(await import('@/hooks/useEstadoBase')).olvidarEstadoBase()
   const { Layout } = await import('@/components/Layout')
   const { Resumen } = await import('@/views/Resumen')
   const { Proyeccion } = await import('@/views/Plan/Proyeccion')
@@ -303,6 +306,25 @@ describe('Inicio limpio (v1.19)', () => {
     await montar(COMPLETO)
     const anillo = screen.getByRole('button', { name: /desglose del score/ })
     expect(anillo.textContent).toMatch(/\d\.\d\s*\/ 10/)
+  })
+
+  it('si a la base le falta la reparación, una línea lo dice y lleva a Estado de la base', { timeout: 20_000 }, async () => {
+    await montar(COMPLETO, {}, '/', (d) => {
+      d.cliente.rpc.mockImplementation((() =>
+        Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.fortnight_estado_esquema' } })) as never)
+    })
+    await esperarA(/Tu base necesita una reparación/)
+    const enlace = screen.getByRole('link', { name: /Tu base necesita una reparación/ })
+    expect(enlace.getAttribute('href')).toBe('/acerca-de#estado-base')
+  })
+
+  it('con la base al día no hay aviso', { timeout: 20_000 }, async () => {
+    await montar(COMPLETO, {}, '/', (d) => {
+      d.cliente.rpc.mockImplementation((() =>
+        Promise.resolve({ data: { version: 40, tipos_de_movimiento: true, saldo_al_editar: true, crear_grupos: true, migraciones: {} }, error: null })) as never)
+    })
+    await asentar(10)
+    expect(document.body.textContent).not.toMatch(/Tu base necesita una reparación/)
   })
 
   it('una tapa opaca cubre el área del reloj (sin franja borrosa)', { timeout: 20_000 }, async () => {

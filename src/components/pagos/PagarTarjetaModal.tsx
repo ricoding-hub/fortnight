@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button'
 import { useToast } from '@/hooks/useToast'
 import { usePagarTarjeta } from '@/hooks/usePagarTarjeta'
 import { guardarPref, prefValida } from '@/lib/addPrefs'
+import { textoDeAviso } from '@/lib/dbErrors'
+import { registrarError } from '@/lib/ultimoError'
 import { formatMXN } from '@/lib/format'
 import { toKey } from '@/lib/localDate'
 import { isMoneyInput, moneyNum } from '@/lib/money'
@@ -99,7 +101,10 @@ export function PagarTarjetaModal({ tarjeta, estados, cuentas, montoInicial, onC
       )
       onClose()
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'No se pudo guardar el pago')
+      // La causa real con su código: «la base no acepta este tipo de movimiento»
+      // era justo lo que tumbaba los pagos tras las migraciones en desorden.
+      const x = registrarError('No se registró el pago', err)
+      setError(textoDeAviso(x))
     } finally {
       setGuardando(false)
     }

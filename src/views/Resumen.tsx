@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   IconArrowDown,
   IconBell,
   IconCalendarEvent,
+  IconDatabase,
   IconFlame,
   IconInfoCircle,
   IconRocket,
@@ -51,6 +52,7 @@ import { addDays, fromKey } from '@/lib/localDate'
 import { fechaCorta } from '@/lib/movementDates'
 import { clasificar, resumenDeMovimientos } from '@/lib/movimiento'
 import { useNotifications } from '@/hooks/useNotifications'
+import { useEstadoBase } from '@/hooks/useEstadoBase'
 import { computePaydays, fmtPayday, payFreqOf } from '@/lib/paydays'
 
 /* ------------------------------------------------------------------ */
@@ -68,6 +70,7 @@ function shortMonth(d: Date): string {
 
 export function Resumen() {
   const navigate = useNavigate()
+  const estadoBase = useEstadoBase()
   const [scoreOpen, setScoreOpen] = useState(false)
   const [heroInfoOpen, setHeroInfoOpen] = useState(false)
   const [heroTab, setHeroTab] = useState<'info' | 'desglose'>('info')
@@ -429,6 +432,18 @@ export function Resumen() {
           )}
         </button>
       </header>
+
+      {/* ── La base quedó desactualizada o en desorden: una línea, sin alarma ── */}
+      {estadoBase.necesitaReparar && (
+        <Link
+          to="/acerca-de#estado-base"
+          className="mx-4 mb-1 flex min-h-[40px] items-center gap-2 rounded-xl bg-warning-light px-3 text-[12.5px] font-semibold text-text"
+        >
+          <IconDatabase size={15} className="shrink-0 text-warning-deep" />
+          <span className="min-w-0 flex-1">Tu base necesita una reparación</span>
+          <span className="font-bold text-primary-deep">Ver</span>
+        </Link>
+      )}
 
       {/* ── Payday banner — only fires on payday ── */}
       <PaydayBanner onApply={() => openAddModal('ingreso')} />

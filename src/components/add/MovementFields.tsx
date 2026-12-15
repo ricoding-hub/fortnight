@@ -131,8 +131,8 @@ export function MovementFields({ direction, accounts, categories, onCreate, foot
         guardarPref(claveCuenta, accountId)
         toast.success('Pago registrado', `${formatMXN(monto)} a ${cuenta.name}${de ? ` desde ${de.name}` : ''}`)
         onDone()
-      } catch {
-        toast.error('Error al guardar', 'No se pudo registrar el pago')
+      } catch (err) {
+        toast.fallo('No se registró el pago', err)
         setEnviando(false)
       }
       return
@@ -158,8 +158,8 @@ export function MovementFields({ direction, accounts, categories, onCreate, foot
         `${formatMXN(monto)} · ${cuenta?.name ?? ''} · +${XP_PER_TX} XP`,
       )
       onDone()
-    } catch {
-      toast.error('Error al guardar', 'No se pudo registrar el movimiento')
+    } catch (err) {
+      toast.fallo('No se registró el movimiento', err)
       setEnviando(false)
     }
   }

@@ -128,8 +128,8 @@ export function TransactionDetailModal({
       await onDelete(transaction.id)
       toast.success('Movimiento eliminado', 'El registro ha sido borrado')
       onClose()
-    } catch {
-      toast.error('Error', 'No se pudo eliminar el movimiento')
+    } catch (err) {
+      toast.fallo('No se eliminó el movimiento', err)
     }
   }
 

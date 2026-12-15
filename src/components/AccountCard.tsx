@@ -149,9 +149,9 @@ export function AccountCard({
       await onSaveBalance(account, next, fecha)
       setEditing(false)
       toast.success('Saldo actualizado', `El nuevo saldo es ${formatMXN(next)}`)
-    } catch {
+    } catch (err) {
       setInvalid(true)
-      toast.error('Error', 'No se pudo actualizar el saldo')
+      toast.fallo('No se actualizó el saldo', err)
     } finally {
       setSaving(false)
     }

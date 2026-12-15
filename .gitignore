@@ -178,6 +178,8 @@ dev-dist/
 scripts/*
 # check-bundle sí viaja: forma parte de `npm run build` y sin él Vercel falla.
 !scripts/check-bundle.mjs
+# La prueba de migraciones también: `npm run test:migraciones`.
+!scripts/probar-migraciones.sh
 
 # Supabase local dev
 supabase/.branches/

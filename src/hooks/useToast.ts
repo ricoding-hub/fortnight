@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { textoDeAviso } from '@/lib/dbErrors'
+import { registrarError } from '@/lib/ultimoError'
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info'
 
@@ -53,5 +55,15 @@ export function useToast() {
       addToast({ type: 'warning', title, message, duration }),
     info: (title: string, message?: string, duration?: number) =>
       addToast({ type: 'info', title, message, duration }),
+    /**
+     * Un guardado que falló: dice la causa en español con su código (red,
+     * sesión, migración que falta, regla de la base…) en vez de un genérico, y
+     * lo deja anotado para «Estado de la base».
+     */
+    fallo: (title: string, err: unknown) => {
+      const x = registrarError(title, err)
+      addToast({ type: 'error', title, message: textoDeAviso(x), duration: 8000 })
+      return x
+    },
   }
 }
