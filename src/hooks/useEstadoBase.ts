@@ -35,7 +35,9 @@ const REGLAS: Record<string, string> = {
 }
 
 export const MIGRACIONES: Record<string, string> = {
+  '015': 'Orden y logo de las cuentas',
   '019': 'Pago mínimo y MSI sin intereses',
+  '026': 'Foto de grupo y orden de préstamos',
   '030': 'Categoría en gastos compartidos',
   '031': 'Cargos de MSI ligados a su plan',
   '032': 'Gastos fijos y suscripciones',

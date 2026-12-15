@@ -21,7 +21,8 @@ PGBIN="${PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -
 TMP="$(mktemp -d)"
 DATOS="$TMP/datos"
 PUERTO="${PUERTO:-55432}"
-REPARACION="${REPARACION:-$(ls "$MIG"/040_*.sql 2>/dev/null | head -1)}"
+# Las reparaciones (040 en adelante): se aplican en orden sobre cualquier base.
+REPARACIONES="$(ls "$MIG"/0[4-9][0-9]_*.sql 2>/dev/null | sort | tr '\n' ' ')"
 FALLOS=0
 
 como_pg() { if [ "$(id -u)" = 0 ]; then su postgres -s /bin/bash -c "$*"; else bash -c "$*"; fi; }
@@ -40,6 +41,7 @@ correr() { # base archivo [atomico]
 foto() { "${PSQL[@]}" -d "$1" -At -f "$PRU/foto.sql" > "$TMP/foto-$1.txt"; }
 
 archivos() { ls "$MIG"/0[0-3][0-9]_*.sql | sort; }
+reparar() { local r=ok x; for f in $REPARACIONES; do x=$(correr "$1" "$f"); [ "$x" = ok ] || r="$(basename "$f"): $x"; done; echo "$r"; }
 
 echo "== A: 001→039 en orden"
 nueva a
@@ -61,7 +63,7 @@ done
 
 echo; echo "== Repetir 019 y 030→039 (lo que la app puede copiar) sobre la base correcta no cambia nada"
 "${PSQL[@]}" -d postgres -c "create database rep template a" >/dev/null 2>&1 || { nueva rep; for f in $(archivos); do correr rep "$f" >/dev/null; done; }
-for f in $(archivos | awk -F/ '{print $NF}' | grep -E '^(019|03[0-9])_'); do r=$(correr rep "$MIG/$f"); [ "$r" = ok ] || { echo "  $f: $r"; FALLOS=$((FALLOS+1)); }; done
+for f in $(archivos | awk -F/ '{print $NF}' | grep -E '^(019|03[0-9]|0[4-9][0-9])_'); do r=$(correr rep "$MIG/$f"); [ "$r" = ok ] || { echo "  $f: $r"; FALLOS=$((FALLOS+1)); }; done
 foto rep
 n=$(diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-rep.txt") | grep -c '^[<>]')
 echo "  diferencias: $n"; diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-rep.txt") | grep '^[<>]' | cut -c1-160 | sed 's/^/    /' | head -10
@@ -73,10 +75,10 @@ for b in a c cp; do
   "${PSQL[@]}" -d "$b" -f "$PRU/escrituras.sql" 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /'
 done
 
-if [ -n "$REPARACION" ]; then
-  echo; echo "== Con la reparación $(basename "$REPARACION")"
+if [ -n "$REPARACIONES" ]; then
+  echo; echo "== Con las reparaciones: $(for f in $REPARACIONES; do basename "$f" .sql; done | tr '\n' ' ')"
   for b in a c cp; do
-    r1=$(correr $b "$REPARACION"); r2=$(correr $b "$REPARACION")
+    r1=$(reparar $b); r2=$(reparar $b)
     foto $b
     d=$(diff <(sort "$TMP/foto-a.txt") <(sort "$TMP/foto-$b.txt") | grep -c '^[<>]')
     echo "  [$b] primera vez: $r1 · segunda vez: $r2 · diferencias con A+040: (se compara abajo)"
@@ -105,7 +107,7 @@ if [ -n "$REPARACION" ]; then
   for f in 002 022; do correr c "$(ls "$MIG"/${f}_*.sql)" >/dev/null; done
   "${PSQL[@]}" -d c -c "alter table public.transactions drop constraint transactions_type_check" >/dev/null
   r=$(estado "$mal"); echo "  dañada otra vez (002, 022, sin regla de tipos): ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
-  correr c "$REPARACION" >/dev/null
+  reparar c >/dev/null
   r=$(estado "$bien"); echo "  y otra vez la 040: ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
 fi
 
@@ -118,9 +120,9 @@ espera() { # descripción, condición
 nueva ap1
 salida=$(DATABASE_URL=$(url ap1) bash "$APLICAR" 2>&1); r=$?
 n=$("${PSQL[@]}" -d ap1 -At -c "select count(*) from supabase_migrations.schema_migrations")
-total=$(archivos | wc -l | tr -d ' '); total=$((total + 1))
+total=$(ls "$MIG" | grep -cE '^[0-9]+_.*\.sql$')
 espera "base vacía: aplica todo ($n de $total) en orden" '[ $r = 0 ] && [ "$n" = "$total" ]'
-if [ -n "$REPARACION" ] && [ -f "$TMP/rep-a.txt" ]; then
+if [ -n "$REPARACIONES" ] && [ -f "$TMP/rep-a.txt" ]; then
   foto ap1
   d=$(diff <(sort "$TMP/rep-a.txt") <(sort "$TMP/foto-ap1.txt") | grep -c '^[<>]')
   espera "y queda igual a la base correcta reparada (diferencias: $d)" '[ "$d" = 0 ]'
@@ -137,7 +139,7 @@ espera "la verificación del workflow no encuentra nada en ✗" '[ -z "$malos" ]
 "${PSQL[@]}" -d ap1 -c "alter table public.transactions drop constraint transactions_type_check" >/dev/null
 malos=$("${PSQL[@]}" -d ap1 -At -c "with e as (select public.fortnight_estado_esquema() as j) select string_agg(key, ', ') from e, jsonb_each(e.j) where value = 'false'")
 espera "y sí detecta una regla dañada ($malos)" '[ "$malos" = tipos_de_movimiento ]'
-"${PSQL[@]}" -d ap1 -f "$REPARACION" >/dev/null 2>&1
+for f in $REPARACIONES; do "${PSQL[@]}" -d ap1 -f "$f" >/dev/null 2>&1; done
 salida=$(DATABASE_URL=$(url ap1) bash "$APLICAR" 2>&1); r=$?
 espera "una segunda corrida no aplica nada" '[ $r = 0 ] && echo "$salida" | grep -q "ya estaba al día"'
 
@@ -146,15 +148,38 @@ for f in $(archivos | grep -v '/040_'); do correr ap2 "$f" >/dev/null; done
 salida=$(DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
 espera "con esquema y sin historial, se niega" '[ $r = 1 ] && echo "$salida" | grep -q "línea base"'
 salida=$(LINEA_BASE=039 DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
-espera "con línea base 039, aplica sólo la 040" '[ $r = 0 ] && echo "$salida" | grep -q "→ 040_" && [ "$(echo "$salida" | grep -c "^→")" = 1 ]'
+nrep=$(echo $REPARACIONES | wc -w | tr -d ' ')
+espera "con línea base 039, aplica sólo las reparaciones ($nrep)" '[ $r = 0 ] && ! echo "$salida" | grep -q "^→ 0[0-3]" && [ "$(echo "$salida" | grep -c "^→")" = "$nrep" ]'
 r=$("${PSQL[@]}" -d ap2 -At -c "set role authenticated; select (public.fortnight_estado_esquema()->>'tipos_de_movimiento')::bool")
 espera "y la base queda reparada" '[ "$r" = t ]'
 
 MIGTMP="$TMP/mig-falla"; mkdir -p "$MIGTMP"; cp "$MIG"/*.sql "$MIGTMP"/
-printf "create table public.prueba_041 (x int);\nselect 1/0;\n" > "$MIGTMP/041_falla.sql"
+printf "create table public.prueba_099 (x int);\nselect 1/0;\n" > "$MIGTMP/099_falla.sql"
 salida=$(MIG_DIR="$MIGTMP" DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
-t=$("${PSQL[@]}" -d ap2 -At -c "select to_regclass('public.prueba_041') is null and not exists (select 1 from supabase_migrations.schema_migrations where version = '041')")
-espera "una migración que falla no deja nada a medias ni fila en el historial" '[ $r = 1 ] && [ "$t" = t ]'
+t=$("${PSQL[@]}" -d ap2 -At -c "select to_regclass('public.prueba_099') is null and not exists (select 1 from supabase_migrations.schema_migrations where version = '099')")
+espera "una migración que falla no deja nada a medias ni fila en el historial" '[ $r = 1 ] && [ "$t" = t ] && echo "$salida" | grep -q "099_falla.sql falló"'
+cp "$MIG/040_reparar_orden.sql" "$MIGTMP/040_otra.sql"
+salida=$(MIG_DIR="$MIGTMP" DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
+espera "dos archivos con el mismo número: se niega" '[ $r = 1 ] && echo "$salida" | grep -q "mismo número"'
+
+echo; echo "== Tu caso: base armada a mano sin la 019, línea base 039 y el aplicador"
+nueva d
+for f in $(archivos | grep -v '/019_'); do correr d "$f" >/dev/null; done
+"${PSQL[@]}" -d d -f "$PRU/datos.sql" >/dev/null 2>&1
+espera "a la base le falta min_payment_pct (como en producción)" '[ "$("${PSQL[@]}" -d d -At -c "select count(*) from information_schema.columns where table_name = '"'"'accounts'"'"' and column_name = '"'"'min_payment_pct'"'"'")" = 0 ]'
+salida=$(LINEA_BASE=039 DATABASE_URL=$(url d) bash "$APLICAR" 2>&1); r=$?
+espera "el aplicador corre sólo las reparaciones" '[ $r = 0 ] && [ "$(echo "$salida" | grep -c "^→")" = "$nrep" ]'
+malos=$("${PSQL[@]}" -d d -At -c "
+  with e as (select public.fortnight_estado_esquema() as j)
+  select string_agg(k, ', ') from (
+    select key as k from e, jsonb_each(e.j) where value = 'false'
+    union all
+    select 'migración ' || key from e, jsonb_each(e.j->'migraciones') where value = 'false'
+  ) x")
+espera "y la verificación queda limpia${malos:+ (falla: $malos)}" '[ -z "$malos" ]'
+salida=$("${PSQL[@]}" -d d -f "$PRU/escrituras.sql" 2>&1 | grep -E 'OK|FALLA' | sed 's/^.*NOTICE:  /    /')
+echo "$salida" | grep FALLA
+espera "todas las escrituras de la app pasan" '! echo "$salida" | grep -q FALLA'
 
 echo
 [ "$FALLOS" = 0 ] && echo "✓ migraciones: sin fallas" || echo "✗ migraciones: $FALLOS falla(s)"

@@ -32,7 +32,7 @@ async function montar() {
 
 const sano = {
   version: 40, tipos_de_movimiento: true, saldo_al_editar: true, crear_grupos: true,
-  migraciones: { '019': true, '030': true, '031': true, '032': true, '033': true, '034': true, '035': true, '036': true, '038': true, '039': true },
+  migraciones: { '015': true, '019': true, '026': true, '030': true, '031': true, '032': true, '033': true, '034': true, '035': true, '036': true, '038': true, '039': true },
 }
 
 describe('Estado de la base', () => {
@@ -44,7 +44,7 @@ describe('Estado de la base', () => {
     expect(screen.getByText(/le falta la reparación 040/)).toBeTruthy()
     expect(screen.getByText(/1\. 040_reparar_orden\.sql/)).toBeTruthy()
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Copiar/ }))
+      fireEvent.click(screen.getAllByRole('button', { name: /Copiar/ })[0])
     })
     // El SQL se carga aparte (su propio chunk): se espera a que llegue.
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1), { timeout: 5000 })
@@ -57,6 +57,7 @@ describe('Estado de la base', () => {
     expect(screen.getByText(/faltan actualizaciones, o quedaron en desorden/)).toBeTruthy()
     expect(screen.getByText(/1\. 034_loan_date\.sql/)).toBeTruthy()
     expect(screen.getByText(/2\. 040_reparar_orden\.sql/)).toBeTruthy()
+    expect(screen.getByText(/3\. 041_asegurar_columnas\.sql/)).toBeTruthy()
     expect(screen.getByText('Pagos de tarjeta y cargos de MSI').className).toMatch(/font-semibold/)
   })
 

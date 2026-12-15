@@ -31,6 +31,13 @@ nombre() { basename "$1" .sql | sed -E 's/^[0-9]+_//'; }
 archivos() { ls "$MIG" | grep -E '^[0-9]+_.*\.sql$' | sort | sed "s|^|$MIG/|"; }
 literal() { printf "%s" "$1" | sed "s/'/''/g"; }
 
+# Dos archivos con el mismo número harían que uno nunca se aplique.
+repetidas=$(archivos | xargs -n1 basename | sed -E 's/^([0-9]+)_.*/\1/' | sort | uniq -d | tr '\n' ' ')
+if [ -n "$repetidas" ]; then
+  echo "✗ Hay migraciones con el mismo número: $repetidas. Renombra una antes de seguir."
+  exit 1
+fi
+
 registradas=$("${PSQL[@]}" -c "select count(*) from supabase_migrations.schema_migrations")
 
 if [ -n "${LINEA_BASE:-}" ]; then

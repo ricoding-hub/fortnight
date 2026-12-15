@@ -17,7 +17,7 @@ import { useToast } from '@/hooks/useToast'
  * archivo viejo que falla (p. ej. la 031 con pagos ya guardados) tiraría todo.
  */
 const SQL = import.meta.glob(
-  ['../../supabase/migrations/019_*.sql', '../../supabase/migrations/03?_*.sql', '../../supabase/migrations/040_*.sql'],
+  ['../../supabase/migrations/019_*.sql', '../../supabase/migrations/03?_*.sql', '../../supabase/migrations/04?_*.sql'],
   { query: '?raw', import: 'default' },
 ) as Record<string, () => Promise<string>>
 
@@ -58,7 +58,9 @@ export default function EstadoBase() {
     setRevisando(false)
   }
 
-  const pasos = [...estado.faltan, '040']
+  // Las columnas de la 015, 019 y 026 las asegura la 041; las demás van con su
+  // propio archivo, y al final las reparaciones.
+  const pasos = [...estado.faltan.filter((m) => !['015', '019', '026'].includes(m)), '040', '041']
 
   return (
     <Card className="flex flex-col gap-3 text-[13px] leading-relaxed text-text-secondary">
@@ -93,6 +95,7 @@ export default function EstadoBase() {
                       {i + 1}. {nombreDe(n)}
                     </span>
                     {n === '040' && <span className="block text-[11.5px]">Reinstala las reglas correctas. Se puede correr las veces que sea.</span>}
+                    {n === '041' && <span className="block text-[11.5px]">Agrega las columnas viejas que falten. Se puede correr las veces que sea.</span>}
                   </span>
                   <button
                     type="button"

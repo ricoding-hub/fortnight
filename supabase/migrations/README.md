@@ -17,8 +17,8 @@ workflow `.github/workflows/migraciones.yml`:
 
 ## Agregar una migración
 
-- Nómbrala con el número siguiente: `041_lo_que_hace.sql`, `042_…`. El aplicador
-  las ordena por ese número.
+- Nómbrala con el número siguiente: `042_lo_que_hace.sql`, `043_…`. El aplicador
+  las ordena por ese número y se niega si dos comparten número.
 - Escríbela para que se pueda repetir: `if not exists`, `drop … if exists`,
   `create or replace`.
 - Si redefine algo que ya existe (una función, una regla, una política),
@@ -43,6 +43,11 @@ workflow `.github/workflows/migraciones.yml`:
 
   Eso marca como aplicadas las que van hasta esa sin correrlas, y aplica las
   siguientes.
+- **Qué pasa si una de esas nunca se corrió de verdad:** el paso «Verificar» lo
+  detecta.
+  - Así pasó en producción con la 019, que salió en ✗.
+  - No se cambia el historial: se agrega una migración nueva que asegure lo que
+    falta, sólo con `if not exists`. Así se hizo con la `041_asegurar_columnas.sql`.
 
 ## Si la base ya quedó en desorden
 
