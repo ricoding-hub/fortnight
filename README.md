@@ -4,6 +4,15 @@
 
 A **mobile-first personal finance PWA** built for the Mexican context. Track multiple bank accounts, log categorized transactions, project your debt payoff timeline, and monitor credit card cycles — all synced in real time across devices.
 
+**Live:** [fortnight-ricoding.vercel.app](https://fortnight-ricoding.vercel.app) · in daily use by me and a few friends.
+
+## How this was built
+
+I designed and own Fortnight end to end: product, specs, architecture and every review.
+Implementation is AI-assisted with Claude Code under a spec-driven workflow:
+I write the spec, Claude implements against it, tests and CI act as guardrails, and I review and merge.
+The specs, prompts and agent rules live in this repo ([CLAUDE.md](CLAUDE.md), [PROMPTS.md](PROMPTS.md)), so the process is auditable.
+
 <!-- TODO: Add screenshots
 ![Resumen view](docs/screenshots/resumen.png)
 ![Cuentas view](docs/screenshots/cuentas.png)
