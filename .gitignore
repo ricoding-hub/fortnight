@@ -180,6 +180,7 @@ scripts/*
 !scripts/check-bundle.mjs
 # La prueba de migraciones también: `npm run test:migraciones`.
 !scripts/probar-migraciones.sh
+!scripts/aplicar-migraciones.sh
 
 # Supabase local dev
 supabase/.branches/

@@ -1,0 +1,59 @@
+# Las migraciones se aplican solas al publicar en main: nunca más SQL a mano.
+#
+# 1. «probar»: reproduce la base en un Postgres local (en orden, en orden
+#    inverso, la reparación 040 y el aplicador) y corre las escrituras de la app.
+# 2. «aplicar»: si todo pasó, aplica a Supabase las migraciones que le falten,
+#    en orden, una sola vez y cada una en su propia transacción.
+#
+# Necesita el secreto SUPABASE_DB_URL (Supabase → Connect → Session pooler).
+# Sin él, «aplicar» avisa y no hace nada.
+name: Migraciones
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/pruebas/**'
+      - 'scripts/aplicar-migraciones.sh'
+      - 'scripts/probar-migraciones.sh'
+      - '.github/workflows/migraciones.yml'
+  workflow_dispatch:
+    inputs:
+      linea_base:
+        description: 'Sólo la primera vez: última migración que la base ya tiene (p. ej. 039). Se marca sin correrla.'
+        required: false
+        default: ''
+
+concurrency:
+  group: migraciones
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  probar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar las migraciones en un Postgres local
+        run: bash scripts/probar-migraciones.sh
+
+  aplicar:
+    needs: probar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Aplicar a Supabase lo que falte
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          LINEA_BASE: ${{ github.event.inputs.linea_base }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::Falta el secreto SUPABASE_DB_URL: no se aplicó nada. Agrégalo en Settings → Secrets and variables → Actions."
+            exit 0
+          fi
+          bash scripts/aplicar-migraciones.sh

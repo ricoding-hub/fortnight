@@ -152,9 +152,16 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
-            version="1.19.1"
+            version="1.19.2"
             date="15 dic 2026"
             current
+            notes={[
+              'Las actualizaciones de tu base de Supabase ahora se aplican solas al publicar una versión nueva, en orden y una sola vez. Ya no hay que correr SQL a mano',
+            ]}
+          />
+          <VersionRow
+            version="1.19.1"
+            date="15 dic 2026"
             notes={[
               'Si algo no se guarda, la app ahora dice por qué (sin conexión, sesión vencida, a tu base le falta una actualización…) con su código, en vez de «Hubo un problema al guardar»',
               'Nuevo «Estado de la base» en Acerca de: revisa si a tu base de Supabase le falta alguna actualización o si quedó en desorden, y te da el SQL para repararla, archivo por archivo. Si algo falta, Inicio te avisa con una línea',

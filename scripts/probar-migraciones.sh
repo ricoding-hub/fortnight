@@ -16,7 +16,8 @@ set -uo pipefail
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 MIG="$RAIZ/supabase/migrations"
 PRU="$RAIZ/supabase/pruebas"
-PGBIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+# El Postgres instalado más nuevo (16 aquí y en los runners de GitHub).
+PGBIN="${PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}"
 TMP="$(mktemp -d)"
 DATOS="$TMP/datos"
 PUERTO="${PUERTO:-55432}"
@@ -107,6 +108,40 @@ if [ -n "$REPARACION" ]; then
   correr c "$REPARACION" >/dev/null
   r=$(estado "$bien"); echo "  y otra vez la 040: ${r#*|}"; [ "${r%%|*}" = t ] || FALLOS=$((FALLOS+1))
 fi
+
+echo; echo "== El aplicador (scripts/aplicar-migraciones.sh)"
+APLICAR="$RAIZ/scripts/aplicar-migraciones.sh"
+url() { echo "postgresql://postgres@/$1?host=$TMP&port=$PUERTO"; }
+espera() { # descripción, condición
+  if eval "$2"; then echo "  OK    $1"; else echo "  FALLA $1"; FALLOS=$((FALLOS+1)); fi
+}
+nueva ap1
+salida=$(DATABASE_URL=$(url ap1) bash "$APLICAR" 2>&1); r=$?
+n=$("${PSQL[@]}" -d ap1 -At -c "select count(*) from supabase_migrations.schema_migrations")
+total=$(archivos | wc -l | tr -d ' '); total=$((total + 1))
+espera "base vacía: aplica todo ($n de $total) en orden" '[ $r = 0 ] && [ "$n" = "$total" ]'
+if [ -n "$REPARACION" ] && [ -f "$TMP/rep-a.txt" ]; then
+  foto ap1
+  d=$(diff <(sort "$TMP/rep-a.txt") <(sort "$TMP/foto-ap1.txt") | grep -c '^[<>]')
+  espera "y queda igual a la base correcta reparada (diferencias: $d)" '[ "$d" = 0 ]'
+fi
+salida=$(DATABASE_URL=$(url ap1) bash "$APLICAR" 2>&1); r=$?
+espera "una segunda corrida no aplica nada" '[ $r = 0 ] && echo "$salida" | grep -q "ya estaba al día"'
+
+nueva ap2
+for f in $(archivos | grep -v '/040_'); do correr ap2 "$f" >/dev/null; done
+salida=$(DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
+espera "con esquema y sin historial, se niega" '[ $r = 1 ] && echo "$salida" | grep -q "línea base"'
+salida=$(LINEA_BASE=039 DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
+espera "con línea base 039, aplica sólo la 040" '[ $r = 0 ] && echo "$salida" | grep -q "→ 040_" && [ "$(echo "$salida" | grep -c "^→")" = 1 ]'
+r=$("${PSQL[@]}" -d ap2 -At -c "set role authenticated; select (public.fortnight_estado_esquema()->>'tipos_de_movimiento')::bool")
+espera "y la base queda reparada" '[ "$r" = t ]'
+
+MIGTMP="$TMP/mig-falla"; mkdir -p "$MIGTMP"; cp "$MIG"/*.sql "$MIGTMP"/
+printf "create table public.prueba_041 (x int);\nselect 1/0;\n" > "$MIGTMP/041_falla.sql"
+salida=$(MIG_DIR="$MIGTMP" DATABASE_URL=$(url ap2) bash "$APLICAR" 2>&1); r=$?
+t=$("${PSQL[@]}" -d ap2 -At -c "select to_regclass('public.prueba_041') is null and not exists (select 1 from supabase_migrations.schema_migrations where version = '041')")
+espera "una migración que falla no deja nada a medias ni fila en el historial" '[ $r = 1 ] && [ "$t" = t ]'
 
 echo
 [ "$FALLOS" = 0 ] && echo "✓ migraciones: sin fallas" || echo "✗ migraciones: $FALLOS falla(s)"

@@ -11,9 +11,10 @@ import { useToast } from '@/hooks/useToast'
  * «Estado de la base» (Perfil → Acerca de). Va en su propio chunk: trae el SQL
  * de reparación, y nadie lo necesita para usar la app.
  *
- * Cada archivo se copia y se corre por separado, en orden, y la 040 al final:
- * pegados juntos, un archivo viejo que falla (p. ej. la 031 con pagos ya
- * guardados) tiraría todo el script.
+ * Las migraciones se aplican solas al publicar (GitHub Actions →
+ * scripts/aplicar-migraciones.sh). Copiar el SQL queda plegado como respaldo:
+ * cada archivo por separado, en orden, y la 040 al final — pegados juntos, un
+ * archivo viejo que falla (p. ej. la 031 con pagos ya guardados) tiraría todo.
  */
 const SQL = import.meta.glob(
   ['../../supabase/migrations/019_*.sql', '../../supabase/migrations/03?_*.sql', '../../supabase/migrations/040_*.sql'],
@@ -75,28 +76,35 @@ export default function EstadoBase() {
               : 'A tu base le faltan actualizaciones, o quedaron en desorden.'}
           </p>
           <p>
-            Corre cada archivo en Supabase → SQL Editor, uno por uno y en este orden. Nunca de la más nueva a la más
-            vieja: así se rompió.
+            Las actualizaciones de la base se aplican solas al publicar una versión nueva. Si esto sigue en ✗ después
+            de actualizar la app, avísale a quien mantiene Fortnight.
           </p>
-          <ol className="flex flex-col gap-2">
-            {pasos.map((n, i) => (
-              <li key={n} className="flex items-center justify-between gap-3 rounded-xl bg-bg-secondary px-3 py-2">
-                <span className="min-w-0">
-                  <span className="font-mono text-[12px] font-bold text-text">
-                    {i + 1}. {nombreDe(n)}
+          <details className="rounded-xl bg-bg-secondary px-3 py-2">
+            <summary className="min-h-[36px] cursor-pointer py-2 text-[12.5px] font-bold text-text">Hacerlo a mano</summary>
+            <p className="pb-2 text-[12px]">
+              Sólo si te lo piden: corre cada archivo en Supabase → SQL Editor, uno por uno y en este orden. Nunca de la
+              más nueva a la más vieja.
+            </p>
+            <ol className="flex flex-col gap-2 pb-1">
+              {pasos.map((n, i) => (
+                <li key={n} className="flex items-center justify-between gap-3 rounded-xl bg-bg-elevated px-3 py-2">
+                  <span className="min-w-0">
+                    <span className="font-mono text-[12px] font-bold text-text">
+                      {i + 1}. {nombreDe(n)}
+                    </span>
+                    {n === '040' && <span className="block text-[11.5px]">Reinstala las reglas correctas. Se puede correr las veces que sea.</span>}
                   </span>
-                  {n === '040' && <span className="block text-[11.5px]">Reinstala las reglas correctas. Se puede correr las veces que sea.</span>}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void copiar(n)}
-                  className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12.5px] font-bold text-white"
-                >
-                  <IconCopy size={14} /> Copiar
-                </button>
-              </li>
-            ))}
-          </ol>
+                  <button
+                    type="button"
+                    onClick={() => void copiar(n)}
+                    className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12.5px] font-bold text-white"
+                  >
+                    <IconCopy size={14} /> Copiar
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </details>
           {manual && (
             <label className="flex flex-col gap-1">
               <span className="text-[12px] font-semibold text-text">Copia {manual.nombre} a mano:</span>
