@@ -17,6 +17,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.23.0] — 2026-12-16
+
+Servidor MCP: escritura. Claude (o cualquier cliente conectado con «Leer y
+registrar») ya registra movimientos y saldos, y la app los marca.
+
+### Added
+- Herramientas MCP `registrar_movimiento` (gasto o ingreso, con categoría por
+  nombre), `actualizar_saldo` (saldo real → ajuste, como en la app) y
+  `listar_categorias`. Escriben en `transactions` y el trigger mueve el saldo.
+- Migración 045: `mcp_puede_escribir()` y tres políticas restrictivas por tabla
+  con RLS. Una conexión de «Sólo lectura» no escribe nada, ni saltándose el
+  servidor; bajar el permiso o revocar corta la escritura al instante.
+- `transactions.source = 'mcp'`: un trigger lo pone en todo lo que registra una
+  IA y la app no puede ponerlo ni quitarlo. Movimientos muestra la marca «IA» y
+  el detalle dice «Registrado por un asistente de IA».
+
+### Fixed
+- `/api/mcp` terminaba cada minuto con `Task timed out after 60 seconds`: Claude
+  abría un `subscriptions/listen` que un servidor sin estado nunca cerraba.
+  Ahora se rechaza en el acto (`maxSubscriptions: 0`).
+
+---
+
 ## [1.22.0] — 2026-12-15
 
 Servidor MCP, fase 0: OAuth, consentimiento y la primera herramienta.

@@ -274,6 +274,9 @@ negocian:
 - Ninguna herramienta recibe `user_id`; las herramientas eligen columnas.
 - Lógica compartida PWA/servidor en `src/dominio/`: sin alias `@/`, imports
   relativos con `.js`, sin DOM.
+- El permiso de escritura lo hace cumplir la base (migración 045): toda tabla
+  nueva con RLS lleva las políticas `mcp: alta/cambios/bajas con permiso`. Lo que
+  escribe una IA queda con `source = 'mcp'`.
 
 ## Out of scope for V1
 

@@ -47,6 +47,7 @@ const TYPE_LABEL: Record<Transaction['type'], string> = {
 const SOURCE_LABEL: Record<Transaction['source'], string> = {
   manual: 'Manual',
   syncfy: 'Sincronizado del banco',
+  mcp: 'Registrado por un asistente de IA',
 }
 
 interface DetailRowProps {

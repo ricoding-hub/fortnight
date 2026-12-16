@@ -5,7 +5,8 @@ cliente de IA (Claude, como conector personalizado) consulte y, si el usuario lo
 permite, registre información en su cuenta.
 
 - **URL canónica:** `https://fortnight-ricoding.vercel.app/api/mcp`
-- **Transporte:** Streamable HTTP sin estado (mcp-handler 2.5). Sin SSE ni Redis.
+- **Transporte:** Streamable HTTP sin estado (mcp-handler 2.5). Sin SSE ni Redis;
+  `subscriptions/listen` se rechaza en el acto (`maxSubscriptions: 0`).
 - **Autorización:** OAuth 2.1 de Supabase Auth (registro dinámico de clientes,
   PKCE). Supabase es el servidor de autorización; `api/mcp.ts` es el recurso
   protegido.
@@ -15,6 +16,7 @@ permite, registre información en su cuenta.
 | Fase | Contenido | Versión |
 |---|---|---|
 | 0 | OAuth, consentimiento, `mcp_conexiones`, `listar_cuentas` | 1.22.0 |
+| 0.5 | Escritura: `registrar_movimiento`, `actualizar_saldo`, `listar_categorias`; permiso en la base (045) | 1.23.0 |
 | 1 | Lectura, estados de cuenta y capturas de pantalla | — |
 | 2 | Captura automática | — |
 | 3 | MSI, préstamos y compartidos | — |
@@ -41,11 +43,12 @@ Claude ──(7) POST /api/mcp con Bearer─────────────
 | Validación del token | `api/_lib/mcp/token.ts` |
 | Cliente Supabase por petición (llave pública + Bearer) | `api/_lib/mcp/supabaseUsuario.ts` |
 | Servidor, instrucciones y registro de herramientas | `api/_lib/mcp/servidor.ts` |
-| Herramientas | `api/_lib/mcp/herramientas/*.ts` |
+| Herramientas | `api/_lib/mcp/herramientas/*.ts` (`cuentas.ts`, `escritura.ts`) |
 | Constantes (URL, versión, metadata) | `api/_lib/mcp/config.ts` |
 | Pantalla de consentimiento | `src/views/auth/ConsentimientoOAuth.tsx` |
 | Base: conexiones, hook, políticas | `supabase/migrations/044_mcp.sql` |
-| Pruebas | `api/_lib/mcp/mcp.test.ts`, `supabase/pruebas/mcp.sql`, `src/views/auth/ConsentimientoOAuth.test.tsx`, `e2e/consentimiento.mjs` |
+| Base: permiso de escritura, origen `mcp` | `supabase/migrations/045_mcp_escritura.sql` |
+| Pruebas | `api/_lib/mcp/mcp.test.ts`, `supabase/pruebas/mcp.sql`, `src/views/auth/ConsentimientoOAuth.test.tsx`, `src/components/TransactionRow.test.tsx`, `e2e/consentimiento.mjs` |
 
 ## Reglas de seguridad
 
@@ -63,6 +66,18 @@ Claude ──(7) POST /api/mcp con Bearer─────────────
 6. **Las herramientas eligen columnas.** Nunca `select('*')`: nada de
    `external_id`, `syncfy_credential_id` ni `user_id` en las respuestas.
 7. `maxToolInputElements = 2000` corta argumentos abusivos antes de validar.
+8. **El permiso de escritura lo hace cumplir la base, no sólo el servidor.**
+   Un token OAuth sirve también contra PostgREST, así que el servidor no es la
+   única puerta. Desde la 045 toda tabla con RLS tiene tres políticas
+   restrictivas (`mcp: alta/cambios/bajas con permiso`): sin `client_id` pasa;
+   con `client_id`, sólo si `mcp_puede_escribir()` (conexión activa con
+   `escritura`). Bajar el permiso a lectura o revocar corta la escritura en la
+   siguiente sentencia. **Una tabla nueva con RLS necesita esas tres políticas**;
+   `supabase/pruebas/mcp.sql` falla si falta alguna.
+9. **Todo lo que escribe una IA queda marcado.** El trigger
+   `trg_transactions_origen_mcp` pone `source = 'mcp'` en cada movimiento con
+   `client_id`, y la PWA no puede ni ponerlo ni quitarlo. Movimientos muestra la
+   marca «IA».
 
 ### Validación del token (`verificarToken`)
 
@@ -75,8 +90,31 @@ Claude ──(7) POST /api/mcp con Bearer─────────────
    activa de ese cliente; si no hay o está revocada, 401.
 
 El resultado va en `AuthInfo`: `scopes: [permiso]` y `extra: { userId, permiso,
-cliente }`. Las herramientas de escritura (Fase 2 en adelante) revisan
-`permiso === 'escritura'`.
+cliente }`. Las herramientas de escritura revisan `scopes.includes('escritura')`
+y, si la base lo niega de todos modos (42501), responden lo mismo: «sólo
+lectura, vuelve a conectar y elige Leer y registrar».
+
+## Herramientas
+
+| Herramienta | Qué hace | Permiso |
+|---|---|---|
+| `listar_cuentas` | Cuentas, saldos, deuda, próximos corte y fecha límite | lectura |
+| `listar_categorias` | Categorías por tipo (fijo, variable, ingreso) | lectura |
+| `registrar_movimiento` | Gasto o ingreso en una cuenta; el trigger mueve el saldo | escritura |
+| `actualizar_saldo` | Saldo real de una cuenta; guarda la diferencia como `adjustment` | escritura |
+
+Reglas de las de escritura:
+
+- Escriben como la PWA: una fila en `transactions` y nada más. Nunca
+  `accounts.balance` directo.
+- Signo semántico: `tipo` = `gasto` | `ingreso` y `monto` positivo. En tarjeta,
+  `gasto` es una compra (sube la deuda) e `ingreso` un abono o reembolso.
+- La categoría se da por nombre (sin importar mayúsculas ni acentos) o id, y debe
+  ser del tipo correcto; si no, la respuesta trae las opciones.
+- Se niegan: cuentas sincronizadas con el banco, fechas futuras, montos ≤ 0 o con
+  más de 2 decimales.
+- Pagar una tarjeta desde otra cuenta (dos movimientos con `transfer_id`) todavía
+  no está: se hace en la app.
 
 ### `mcp_conexion_actual()`
 
@@ -109,8 +147,20 @@ update public.mcp_ajustes set valor = 'false' where clave = 'aud_arreglo';
 Sin `client_id` el hook devuelve el evento intacto: las sesiones de la PWA no
 cambian.
 
-**Spike pendiente** (primera conexión real): ¿se emite el token con `aud` en
-arreglo? ¿PostgREST lo acepta? El resultado se anota aquí.
+**Spike (15 de diciembre de 2026, primera conexión real con Claude):** Supabase
+emite el token con `aud` en arreglo y PostgREST lo acepta. La bandera queda
+encendida.
+
+## Decisión: sin `subscriptions/listen`
+
+Con herramientas registradas, el servidor anuncia `tools.listChanged` y Claude
+abre un `subscriptions/listen` que se queda esperando avisos. Sin estado no hay
+quién los mande (el bus vive en memoria de una invocación), así que el stream
+sólo esperaba hasta que Vercel lo cortaba: un `Task timed out after 60 seconds`
+por minuto en los logs, y un minuto de función gastado cada vez. Con
+`maxSubscriptions: 0` el SDK responde `Subscription limit reached` dentro de la
+misma respuesta y cierra. Las herramientas no cambian entre despliegues de una
+misma conexión, así que no se pierde nada.
 
 ## Decisión: metadata servida por la misma función
 

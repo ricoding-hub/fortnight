@@ -1,6 +1,6 @@
 import { createElement, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { IconAdjustmentsHorizontal, IconCalendarEvent, IconCreditCardPay, IconTrash } from '@tabler/icons-react'
+import { IconAdjustmentsHorizontal, IconCalendarEvent, IconCreditCardPay, IconSparkles, IconTrash } from '@tabler/icons-react'
 import { useToast } from '@/hooks/useToast'
 import { categoryIcon, categoryColor } from '@/lib/categories'
 import { formatMXN } from '@/lib/format'
@@ -150,7 +150,19 @@ export function TransactionRow({
 
         {/* Title + subtitle */}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-text">{title}</p>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="truncate text-sm font-medium text-text">{title}</p>
+            {transaction.source === 'mcp' && (
+              <span
+                title="Registrado por un asistente de IA"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-soft px-1.5 py-px text-[10px] font-semibold text-primary-deep"
+              >
+                <IconSparkles size={10} stroke={2.2} aria-hidden />
+                IA
+                <span className="sr-only">: registrado por un asistente de IA</span>
+              </span>
+            )}
+          </div>
           <p className="truncate text-xs text-text-secondary">
             {subtitleParts.join(' · ')}
           </p>
