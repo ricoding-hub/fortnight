@@ -1,7 +1,7 @@
 {
   "name": "fortnight",
   "private": true,
-  "version": "1.22.0",
+  "version": "1.23.0",
   "type": "module",
   "scripts": {
     "test:migraciones": "bash scripts/probar-migraciones.sh",

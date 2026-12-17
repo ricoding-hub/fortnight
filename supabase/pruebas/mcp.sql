@@ -96,3 +96,67 @@ select pg_temp.como(current_setting('prueba.a'), null);
 select pg_temp.igual('el perfil sigue igual', format('select (display_name is distinct from ''hackeado'')::text from public.profiles where id = %L', current_setting('prueba.a')), 'true');
 select pg_temp.igual('la app sí ve sus credenciales de Syncfy', 'select count(*)::text from public.syncfy_credentials', '1');
 reset role;
+
+-- 6. Escritura (migración 045): la base hace cumplir el permiso de la conexión.
+set role authenticated;
+select pg_temp.como(current_setting('prueba.a'), null);
+select pg_temp.probar('la app aprueba un cliente con escritura', $q$
+  insert into public.mcp_conexiones (client_id, client_nombre, permiso) values ('c3', 'Claude', 'escritura')$q$);
+select set_config('prueba.cuenta', (select id::text from public.accounts where name = 'BBVA'), false) \gset
+
+select pg_temp.como(current_setting('prueba.a'), 'c1');
+select pg_temp.probar('con «lectura» no registra movimientos', format($q$
+  insert into public.transactions (user_id, account_id, amount, date, type) values (%L, %L, -50, current_date, 'transaction')$q$,
+  current_setting('prueba.a'), current_setting('prueba.cuenta')), true);
+select pg_temp.probar('ni cambia cuentas (no toca filas)', $q$ update public.accounts set name = 'hackeada' $q$);
+select pg_temp.probar('ni borra cuentas (no toca filas)', $q$ delete from public.accounts $q$);
+select pg_temp.probar('ni crea categorías', format($q$
+  insert into public.categories (user_id, name, kind) values (%L, 'IA', 'variable')$q$, current_setting('prueba.a')), true);
+
+select pg_temp.como(current_setting('prueba.a'), 'c3');
+select pg_temp.igual('con «escritura» el cliente sí puede escribir', 'select public.mcp_puede_escribir()::text', 'true');
+select pg_temp.probar('registra un gasto', format($q$
+  insert into public.transactions (user_id, account_id, amount, description, date, type, source)
+  values (%L, %L, -50, 'café por IA', current_date, 'transaction', 'manual')$q$,
+  current_setting('prueba.a'), current_setting('prueba.cuenta')));
+select pg_temp.igual('queda marcado como de IA aunque diga otra cosa', $q$
+  select source from public.transactions where description = 'café por IA'$q$, 'mcp');
+select pg_temp.igual('y el saldo se mueve con el trigger', 'select balance::numeric::text from public.accounts where name = ''BBVA''', '950.00');
+
+select pg_temp.como(current_setting('prueba.b'), 'c3');
+select pg_temp.probar('otro usuario con el mismo cliente no escribe en la cuenta de A', format($q$
+  insert into public.transactions (user_id, account_id, amount, date, type) values (%L, %L, -1, current_date, 'transaction')$q$,
+  current_setting('prueba.b'), current_setting('prueba.cuenta')), true);
+
+select pg_temp.como(current_setting('prueba.a'), null);
+select pg_temp.probar('la app edita el movimiento de la IA', $q$
+  update public.transactions set description = 'café', source = 'manual' where description = 'café por IA'$q$);
+select pg_temp.igual('y sigue marcado como de IA', $q$ select source from public.transactions where description = 'café'$q$, 'mcp');
+select pg_temp.probar('la app no se hace pasar por IA', format($q$
+  insert into public.transactions (user_id, account_id, amount, description, date, type, source)
+  values (%L, %L, -10, 'disfraz', current_date, 'transaction', 'mcp')$q$, current_setting('prueba.a'), current_setting('prueba.cuenta')));
+select pg_temp.igual('lo de la app queda como manual', $q$ select source from public.transactions where description = 'disfraz'$q$, 'manual');
+select pg_temp.probar('la app cambia el permiso a lectura', $q$ update public.mcp_conexiones set permiso = 'lectura' where client_id = 'c3'$q$);
+
+select pg_temp.como(current_setting('prueba.a'), 'c3');
+select pg_temp.probar('al bajarlo a lectura deja de escribir en el acto', format($q$
+  insert into public.transactions (user_id, account_id, amount, date, type) values (%L, %L, -5, current_date, 'transaction')$q$,
+  current_setting('prueba.a'), current_setting('prueba.cuenta')), true);
+reset role;
+
+-- Toda tabla con RLS (salvo las que ya le cierran todo a la IA) tiene las tres políticas.
+do $$
+declare
+  faltan text;
+begin
+  select string_agg(c.relname, ', ' order by c.relname) into faltan
+    from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relrowsecurity
+     and c.relname not in ('mcp_conexiones', 'mcp_ajustes', 'push_llaves', 'syncfy_credentials', 'push_subscriptions', 'profiles')
+     and (select count(*) from pg_policies p
+           where p.schemaname = 'public' and p.tablename = c.relname
+             and p.policyname in ('mcp: alta con permiso', 'mcp: cambios con permiso', 'mcp: bajas con permiso')
+             and p.permissive = 'RESTRICTIVE') < 3;
+  if faltan is null then raise notice 'OK    toda tabla con RLS exige permiso de escritura a la IA';
+  else raise notice 'FALLA tablas sin las políticas de escritura de la 045: %', faltan; end if;
+end $$;

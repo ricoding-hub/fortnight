@@ -31,7 +31,7 @@ async function token(claims: Record<string, unknown>, o: { llave?: Llave; exp?: 
     .sign(o.llave ?? privada)
 }
 
-const CONEXIONES: Record<string, { permiso: 'lectura' | 'escritura' }> = { c1: { permiso: 'lectura' } }
+const CONEXIONES: Record<string, { permiso: 'lectura' | 'escritura' }> = { c1: { permiso: 'lectura' }, c2: { permiso: 'escritura' } }
 const conexion = async (t: string) => {
   const cliente = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).client_id as string
   return CONEXIONES[cliente] ?? null
@@ -232,5 +232,189 @@ describe('reglas del MCP', () => {
     }
     recorrer('api/_lib/mcp')
     for (const a of archivos) expect(readFileSync(a, 'utf8'), a).not.toMatch(/SERVICE_ROLE|service_role|crearAdmin|requireUser/)
+  })
+})
+
+/**
+ * Una base en memoria con lo que usan las herramientas de escritura. Insertar
+ * un movimiento mueve el saldo, como el trigger de la base. `negar` imita a la
+ * política de la 045 (42501) para probar la última línea de defensa.
+ */
+function baseSimulada(o: { negar?: boolean } = {}) {
+  const tablas: Record<string, Record<string, unknown>[]> = {
+    accounts: [
+      { id: '11111111-1111-4111-8111-111111111111', name: 'BBVA', type: 'debit', balance: 1000, source: 'manual' },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Nu', type: 'credit', balance: 4000, source: 'manual' },
+      { id: '33333333-3333-4333-8333-333333333333', name: 'Banorte', type: 'debit', balance: 50, source: 'syncfy' },
+    ],
+    categories: [
+      { id: 'cat-comida', name: 'Comida', kind: 'variable' },
+      { id: 'cat-renta', name: 'Renta', kind: 'fixed' },
+      { id: 'cat-salario', name: 'Salario', kind: 'income' },
+    ],
+    transactions: [],
+  }
+  const consulta = (tabla: string) => {
+    let filas = [...tablas[tabla]]
+    const q = {
+      select: () => q,
+      eq: (col: string, v: unknown) => ((filas = filas.filter((f) => f[col] === v)), q),
+      order: async () => ({ data: filas, error: null }),
+      maybeSingle: async () => ({ data: filas[0] ?? null, error: null }),
+    }
+    return q
+  }
+  const cliente = {
+    from: (tabla: string) => ({
+      ...consulta(tabla),
+      insert: (fila: Record<string, unknown>) => ({
+        select: () => ({
+          single: async () => {
+            if (o.negar) return { data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }
+            const nueva = { id: `t-${tablas.transactions.length + 1}`, ...fila }
+            tablas.transactions.push(nueva)
+            const cuenta = tablas.accounts.find((a) => a.id === fila.account_id)!
+            cuenta.balance = Math.round((Number(cuenta.balance) + Number(fila.amount)) * 100) / 100
+            return { data: { id: nueva.id }, error: null }
+          },
+        }),
+      }),
+    }),
+  }
+  return { cliente: cliente as never, tablas }
+}
+
+describe('herramientas de escritura', () => {
+  const BBVA = '11111111-1111-4111-8111-111111111111'
+  const NU = '22222222-2222-4222-8222-222222222222'
+  const crear = (o: { negar?: boolean } = {}) => {
+    const db = baseSimulada(o)
+    const ep = crearEndpoint({
+      token: { llaves, emisor: EMISOR, conexion, entorno: () => [] },
+      servidor: { cliente: () => db.cliente, hoy: () => '2026-12-16' },
+    })
+    return { ep, db }
+  }
+  const tk = (cliente: string) => token({ client_id: cliente, aud: ['authenticated', URL_MCP], fortnight_recurso: URL_MCP })
+  const llamar = async (ep: ReturnType<typeof crearEndpoint>, t: string, name: string, args: unknown) =>
+    (await rpc(ep, 'tools/call', { name, arguments: args }, t, 9)).datos.result
+
+  it('anuncia las herramientas con sus anotaciones', async () => {
+    const { ep } = crear()
+    const lista = await rpc(ep, 'tools/list', {}, await tk('c2'))
+    const por = Object.fromEntries(lista.datos.result.tools.map((h: { name: string }) => [h.name, h]))
+    expect(Object.keys(por).sort()).toEqual(['actualizar_saldo', 'listar_categorias', 'listar_cuentas', 'registrar_movimiento'])
+    expect(por.registrar_movimiento.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })
+    expect(por.actualizar_saldo.annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true })
+    expect(por.listar_categorias.annotations).toMatchObject({ readOnlyHint: true })
+  })
+
+  it('un gasto en débito resta, con categoría por nombre sin acentos ni mayúsculas', async () => {
+    const { ep, db } = crear()
+    const r = await llamar(ep, await tk('c2'), 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 125.5, categoria: 'COMIDA', descripcion: 'Tacos' })
+    expect(r.isError).toBeFalsy()
+    expect(db.tablas.transactions[0]).toMatchObject({ user_id: 'u-1', account_id: BBVA, amount: -125.5, category_id: 'cat-comida', description: 'Tacos', type: 'transaction', date: '2026-12-16' })
+    expect(r.structuredContent).toMatchObject({ movimiento: { cuenta: 'BBVA', tipo: 'gasto', monto: 125.5, categoria: 'Comida' }, saldo_nuevo: 874.5 })
+    expect(r.content[0].text).toMatch(/Gasto de \$125\.50 registrado en BBVA/)
+  })
+
+  it('en tarjeta, una compra sube la deuda y un abono la baja', async () => {
+    const { ep, db } = crear()
+    const t = await tk('c2')
+    await llamar(ep, t, 'registrar_movimiento', { cuenta_id: NU, tipo: 'gasto', monto: 300 })
+    const abono = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: NU, tipo: 'ingreso', monto: 1000, fecha: '2026-12-10' })
+    expect(db.tablas.transactions.map((x) => x.amount)).toEqual([300, -1000])
+    expect(abono.structuredContent.saldo_nuevo).toBe(3300)
+  })
+
+  it('actualizar_saldo guarda la diferencia como ajuste y no hace nada si ya cuadra', async () => {
+    const { ep, db } = crear()
+    const t = await tk('c2')
+    const r = await llamar(ep, t, 'actualizar_saldo', { cuenta_id: BBVA, saldo: 820.25 })
+    expect(r.structuredContent).toEqual({ cuenta: 'BBVA', saldo_anterior: 1000, saldo_nuevo: 820.25, ajuste: -179.75 })
+    expect(db.tablas.transactions[0]).toMatchObject({ amount: -179.75, type: 'adjustment', date: '2026-12-16' })
+    const igual = await llamar(ep, t, 'actualizar_saldo', { cuenta_id: BBVA, saldo: 820.25 })
+    expect(igual.structuredContent.ajuste).toBe(0)
+    expect(db.tablas.transactions).toHaveLength(1)
+  })
+
+  it('una conexión de sólo lectura no escribe, y lo explica', async () => {
+    const { ep, db } = crear()
+    const r = await llamar(ep, await tk('c1'), 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 10 })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/sólo lectura.*Leer y registrar/)
+    expect(db.tablas.transactions).toHaveLength(0)
+    // Pero sí lee categorías.
+    expect((await llamar(ep, await tk('c1'), 'listar_categorias', {})).structuredContent.categorias).toHaveLength(3)
+  })
+
+  it('si la base lo niega (permiso cambiado a medio camino), el mensaje es el mismo y sin texto crudo', async () => {
+    const { ep } = crear({ negar: true })
+    const r = await llamar(ep, await tk('c2'), 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 10 })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/sólo lectura/)
+    expect(r.content[0].text).not.toMatch(/row-level|42501/)
+  })
+
+  it('rechaza cuentas sincronizadas, fechas futuras, categorías de otro tipo y montos inválidos', async () => {
+    const { ep, db } = crear()
+    const t = await tk('c2')
+    const sync = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: '33333333-3333-4333-8333-333333333333', tipo: 'gasto', monto: 10 })
+    expect(sync.content[0].text).toMatch(/se sincroniza/)
+    const futura = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 10, fecha: '2026-12-17' })
+    expect(futura.content[0].text).toMatch(/futura/)
+    const cat = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 10, categoria: 'Salario' })
+    expect(cat.content[0].text).toMatch(/no es una categoría de gasto.*Comida, Renta/)
+    const otra = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: '44444444-4444-4444-8444-444444444444', tipo: 'gasto', monto: 10 })
+    expect(otra.content[0].text).toMatch(/No encontré esa cuenta/)
+    for (const monto of [0, -5, 1.234]) {
+      const r = await rpc(ep, 'tools/call', { name: 'registrar_movimiento', arguments: { cuenta_id: BBVA, tipo: 'gasto', monto } }, t, 10)
+      expect(r.datos.error ?? r.datos.result?.isError, `monto ${monto}`).toBeTruthy()
+    }
+    expect(db.tablas.transactions).toHaveLength(0)
+  })
+
+  it('ninguna herramienta acepta user_id', async () => {
+    const { ep } = crear()
+    const lista = await rpc(ep, 'tools/list', {}, await tk('c2'))
+    for (const h of lista.datos.result.tools) expect(JSON.stringify(h.inputSchema), h.name).not.toMatch(/user_id/)
+  })
+})
+
+describe('subscriptions/listen', () => {
+  it('se rechaza en el acto: sin estado no hay a quién avisar y Vercel lo cortaba a los 60 s', async () => {
+    const ep = crearEndpoint({
+      token: { llaves, emisor: EMISOR, conexion, entorno: () => [] },
+      servidor: { cliente: () => baseSimulada().cliente, hoy: () => '2026-12-16' },
+    })
+    const t = await token({ client_id: 'c1', aud: ['authenticated', URL_MCP], fortnight_recurso: URL_MCP })
+    const r = await ep.POST(
+      new Request('https://fortnight-ricoding.vercel.app/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2026-07-28',
+          'Mcp-Method': 'subscriptions/listen',
+          Authorization: `Bearer ${t}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'subscriptions/listen',
+          params: {
+            notifications: { toolsListChanged: true },
+            _meta: {
+              'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+              'io.modelcontextprotocol/clientInfo': { name: 'prueba', version: '1' },
+              'io.modelcontextprotocol/clientCapabilities': {},
+            },
+          },
+        }),
+      }),
+    )
+    const texto = await Promise.race([r.text(), new Promise<string>((s) => setTimeout(() => s('ABIERTO'), 1500))])
+    expect(texto).not.toBe('ABIERTO')
+    expect(texto).toMatch(/Subscription limit reached/)
   })
 })

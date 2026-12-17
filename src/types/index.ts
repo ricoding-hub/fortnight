@@ -9,7 +9,8 @@ export type AccountType = 'debit' | 'credit'
  */
 export type TransactionType = 'transaction' | 'adjustment' | 'sync' | 'installment' | 'transfer'
 export type CategoryKind = 'fixed' | 'variable' | 'income'
-export type DataSource = 'manual' | 'syncfy'
+/** De dónde viene: la app, la sincronización con el banco o un asistente de IA por MCP (migración 045). */
+export type DataSource = 'manual' | 'syncfy' | 'mcp'
 export type SyncfyStatus =
   | 'active'
   | 'token_expired'
