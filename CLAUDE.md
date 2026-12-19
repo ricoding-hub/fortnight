@@ -274,6 +274,10 @@ negocian:
 - Ninguna herramienta recibe `user_id`; las herramientas eligen columnas.
 - Lógica compartida PWA/servidor en `src/dominio/`: sin alias `@/`, imports
   relativos con `.js`, sin DOM.
+- Estados de cuenta: propuesta → `confirmar_propuesta` → RPC atómica. Llave por
+  renglón `edc:…` en `external_id`; MSI con `installments.clave`; el ajuste va con
+  fecha del corte. Nunca registrar mensualidades de MSI como gasto. Nunca subir
+  estados de cuenta reales al repo (las pruebas usan sintéticos).
 - El permiso de escritura lo hace cumplir la base (migración 045): toda tabla
   nueva con RLS lleva las políticas `mcp: alta/cambios/bajas con permiso`. Lo que
   escribe una IA queda con `source = 'mcp'`.

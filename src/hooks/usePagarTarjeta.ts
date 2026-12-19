@@ -1,3 +1,4 @@
+import { correccionDelCorte, ventanaDelCorte } from '@/dominio/estadoBanco'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import { avisarCambioEnTarjetas } from '@/lib/avisoTarjetas'
@@ -67,6 +68,26 @@ export function usePagarTarjeta() {
     avisarCambioEnTarjetas()
   }
 
+  /**
+   * La fila del estado de ese corte, si ya existe (±3 días: un estado importado
+   * guarda el corte real del banco, que puede no ser el que calcula la app).
+   */
+  async function filaDelCorte(accountId: string, cutDate: string): Promise<{ id: string; cut_date: string } | null> {
+    const { desde, hasta } = ventanaDelCorte(cutDate)
+    const { data, error } = await supabase
+      .from('card_statements')
+      .select('id, account_id, cut_date, origen')
+      .eq('account_id', accountId)
+      .gte('cut_date', desde)
+      .lte('cut_date', hasta)
+    if (error) {
+      // Sin la migración 046 no existe `origen`: se busca sólo por fecha.
+      if (['42703', 'PGRST204'].includes(String(error.code))) return null
+      throw error
+    }
+    return correccionDelCorte((data ?? []) as { id: string; account_id: string; cut_date: string; origen?: string | null }[], accountId, cutDate) ?? null
+  }
+
   /** Guarda la cifra del estado de cuenta del banco para un corte. */
   async function corregirEstado(
     accountId: string,
@@ -74,11 +95,13 @@ export function usePagarTarjeta() {
     v: { pngi: number | null; minimo: number | null },
   ): Promise<void> {
     if (!user) throw new Error('Not authenticated')
+    // Si el banco ya dejó su estado en un corte cercano, se corrige ESE, no se crea otro.
+    const existente = await filaDelCorte(accountId, cutDate)
     const { error } = await supabase.from('card_statements').upsert(
       {
         user_id: user.id,
         account_id: accountId,
-        cut_date: cutDate,
+        cut_date: existente ? String(existente.cut_date).slice(0, 10) : cutDate,
         no_interest_amount: v.pngi,
         min_amount: v.minimo,
         updated_at: new Date().toISOString(),
@@ -90,7 +113,9 @@ export function usePagarTarjeta() {
   }
 
   async function quitarCorreccion(accountId: string, cutDate: string): Promise<void> {
-    const { error } = await supabase.from('card_statements').delete().eq('account_id', accountId).eq('cut_date', cutDate)
+    const existente = await filaDelCorte(accountId, cutDate)
+    const q = supabase.from('card_statements').delete()
+    const { error } = existente ? await q.eq('id', existente.id) : await q.eq('account_id', accountId).eq('cut_date', cutDate)
     if (error) throw error
     avisarCambioEnTarjetas()
   }

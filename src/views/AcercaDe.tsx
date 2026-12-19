@@ -152,9 +152,28 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.24.0"
+            date="19 dic 2026"
+            current
+            notes={[
+              'Importa tus estados de cuenta desde Claude: movimientos, compras a meses y las cifras del corte. Claude te muestra qué va a agregar y nada se guarda hasta que dices que sí',
+              'Subir el mismo estado otra vez no duplica nada, y lo que ya habías capturado se reconoce en vez de crearse de nuevo',
+              'Las mensualidades de MSI ya no se cuentan como gasto, y los planes que ya tenías se ligan solos',
+              'El ajuste al corte respeta el saldo que fijaste después; si algo no te gusta, se deshace completo',
+              'Si el banco movió la fecha de corte, la app igual usa sus cifras y su fecha límite real',
+            ]}
+          />
+          <VersionRow
+            version="1.23.0"
+            date="16 dic 2026"
+            notes={[
+              'Claude puede registrar gastos, ingresos y saldos si le das permiso de «Leer y registrar»',
+              'Lo que registra una IA lleva la marca «IA» en Movimientos',
+            ]}
+          />
+          <VersionRow
             version="1.22.0"
             date="15 dic 2026"
-            current
             notes={[
               'Conecta Fortnight a Claude: desde Claude puedes preguntar por tus cuentas, saldos, fechas de corte y de pago',
               'Tú eliges qué puede hacer: sólo leer, o leer y registrar. Viene en sólo lectura',

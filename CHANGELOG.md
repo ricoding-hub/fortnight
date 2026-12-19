@@ -17,6 +17,49 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.24.0] — 2026-12-19
+
+Estados de cuenta por MCP: Claude importa movimientos, MSI y las cifras del corte
+sin duplicar nada, con propuesta → confirmación → deshacer.
+
+### Added
+- Herramientas MCP `importar_estado_de_cuenta` (concilia y guarda una propuesta;
+  no escribe movimientos), `confirmar_propuesta`, `descartar_propuesta`,
+  `deshacer_importacion`, `ver_propuesta`, `buscar_movimientos` y `listar_msi`.
+  Prompt `importar-estado-de-cuenta`.
+- Migración 046:
+  - `card_statements` guarda el estado completo del banco (fecha límite real,
+    periodo, saldo deudor total, MSI por facturar, límite, `origen`);
+  - `installments.clave` (llave natural de un MSI importado);
+  - `mcp_propuestas`;
+  - RPCs atómicas `aplicar_propuesta` y `deshacer_propuesta`;
+  - diagnóstico v46.
+- `src/dominio/conciliacion.ts`: llave estable por renglón (con repetición para
+  renglones idénticos reales) y conciliación en tres pasadas contra lo que ya
+  había.
+- `src/dominio/msiImport.ts`: el MSI de cada banco normalizado a «mensualidad de
+  este corte» y «saldo tras el corte»; cargo único del plan; desfase calculado;
+  ciclo sugerido (día de pago o días de gracia).
+- `src/dominio/estadoBanco.ts`; `msi.ts` y el tipo `Installment` pasan a `src/dominio`.
+- Skill `skills/fortnight-estados-de-cuenta` (SKILL.md + reglas por banco:
+  Santander, BBVA, Plata y débito).
+- `registrar_movimiento`: `llave_idempotencia` (no duplica al repetir),
+  detección de posible duplicado (±2 días, `forzar`) y tipo `reembolso`.
+
+### Fixed
+- El ajuste para cuadrar un estado iba con fecha de hoy y la app lo leía como un
+  pago. Ahora va con fecha del corte y conserva el saldo que fijaste después.
+- Las cifras del banco se ignoraban si el banco movió la fecha de corte (la app y
+  el cron buscaban la fecha exacta). Ahora valen a ±3 días, y la fecha límite
+  impresa gana sobre la calculada.
+- Corregir o quitar una corrección del estado ya no crea una segunda fila junto a
+  la del banco.
+- Syncfy: la fecha de cada movimiento iba en UTC (lo de la noche caía al día
+  siguiente) y se importaban cargos pendientes que luego llegaban duplicados.
+- «Estado de la base» no conocía las migraciones 044–046.
+
+---
+
 ## [1.23.0] — 2026-12-16
 
 Servidor MCP: escritura. Claude (o cualquier cliente conectado con «Leer y

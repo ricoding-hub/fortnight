@@ -180,6 +180,17 @@ describe('estado de cuenta — el caso de Tony', () => {
     })
     expect(delCorte(e, '2026-10-15')).toMatchObject({ pngi: 5200, corregido: true, falta: 200, estado: 'pendiente' })
   })
+
+  it('un estado importado con el corte movido por el banco (±3 días) también manda, con su fecha límite real', () => {
+    const { e } = calcular({
+      balance: 5000,
+      movs: [...BASE, mov('p', -5000, '2026-11-04')],
+      correcciones: [
+        { account_id: 'mp', cut_date: '2026-10-13', no_interest_amount: '5200', min_amount: null, due_date: '2026-11-20', origen: 'estado_cuenta' },
+      ],
+    })
+    expect(delCorte(e, '2026-10-15')).toMatchObject({ pngi: 5200, corregido: true, falta: 200, vence: '2026-11-20' })
+  })
 })
 
 describe('estado de cuenta — casos de borde', () => {

@@ -17,7 +17,8 @@ permite, registre información en su cuenta.
 |---|---|---|
 | 0 | OAuth, consentimiento, `mcp_conexiones`, `listar_cuentas` | 1.22.0 |
 | 0.5 | Escritura: `registrar_movimiento`, `actualizar_saldo`, `listar_categorias`; permiso en la base (045) | 1.23.0 |
-| 1 | Lectura, estados de cuenta y capturas de pantalla | — |
+| 1a | Estados de cuenta: importar (propuesta → confirmación → deshacer), MSI desde el estado, `buscar_movimientos`, `listar_msi`, idempotencia en `registrar_movimiento` (046) | 1.24.0 |
+| 1b | Resto de lectura y capturas de pantalla | — |
 | 2 | Captura automática | — |
 | 3 | MSI, préstamos y compartidos | — |
 | 4 | Recordatorios | — |
@@ -102,13 +103,28 @@ lectura, vuelve a conectar y elige Leer y registrar».
 | `listar_categorias` | Categorías por tipo (fijo, variable, ingreso) | lectura |
 | `registrar_movimiento` | Gasto o ingreso en una cuenta; el trigger mueve el saldo | escritura |
 | `actualizar_saldo` | Saldo real de una cuenta; guarda la diferencia como `adjustment` | escritura |
+| `importar_estado_de_cuenta` | Concilia un estado de cuenta y guarda una **propuesta** (no escribe movimientos) | escritura |
+| `confirmar_propuesta` | Aplica la propuesta en una transacción (RPC `aplicar_propuesta`) | escritura |
+| `descartar_propuesta` | Descarta una propuesta pendiente | escritura |
+| `deshacer_importacion` | Revierte todo lo que aplicó una propuesta (RPC `deshacer_propuesta`) | escritura |
+| `ver_propuesta` | Estado y resumen de una propuesta | lectura |
+| `buscar_movimientos` | Movimientos por cuenta, fechas o texto, paginados (≤ 200) | lectura |
+| `listar_msi` | Compras a meses con su avance | lectura |
+
+Prompt: `importar-estado-de-cuenta` (la guía para el modelo; la skill
+`skills/fortnight-estados-de-cuenta` dice lo mismo con detalle por banco).
 
 Reglas de las de escritura:
 
 - Escriben como la PWA: una fila en `transactions` y nada más. Nunca
   `accounts.balance` directo.
-- Signo semántico: `tipo` = `gasto` | `ingreso` y `monto` positivo. En tarjeta,
-  `gasto` es una compra (sube la deuda) e `ingreso` un abono o reembolso.
+- Signo semántico: `tipo` = `gasto` | `ingreso` | `reembolso` y `monto` positivo.
+  En tarjeta, `gasto` es una compra (sube la deuda), `ingreso` un abono y
+  `reembolso` la devolución de una compra (baja la deuda y lleva la categoría del
+  gasto).
+- `llave_idempotencia` → `external_id = 'mcp:<llave>'`: repetir la llamada
+  devuelve el mismo movimiento (`ya_existia: true`). Sin `forzar`, un movimiento
+  con el mismo monto en la misma cuenta a ±2 días responde «posible duplicado».
 - La categoría se da por nombre (sin importar mayúsculas ni acentos) o id, y debe
   ser del tipo correcto; si no, la respuesta trae las opciones.
 - Se niegan: cuentas sincronizadas con el banco, fechas futuras, montos ≤ 0 o con
@@ -123,6 +139,65 @@ Reglas de las de escritura:
 `auth.jwt()->>'client_id'`: no recibe parámetros, así que no puede consultar la
 conexión de otro usuario ni de otro cliente. Actualiza `ultimo_uso_en` como
 mucho una vez por minuto.
+
+## Importar estados de cuenta (v1.24)
+
+Propuesta → confirmación → (deshacer). Nada se escribe hasta que el usuario dice
+que sí.
+
+1. **El modelo extrae** el PDF o la captura: resumen, renglones (monto positivo +
+   `naturaleza`) y la tabla de MSI normalizada (`mensualidad_actual`,
+   `saldo_tras_corte`). Cómo leer cada banco: `skills/fortnight-estados-de-cuenta`.
+2. **`importar_estado_de_cuenta`** concilia en TypeScript (`src/dominio/conciliacion.ts`,
+   `msiImport.ts`) contra las filas de la cuenta (±5 días) y guarda la propuesta en
+   `mcp_propuestas` (vence en 24 h). Devuelve índices de nuevos y coincidentes,
+   posibles duplicados, lo que sólo está en Fortnight, los MSI, el ajuste del corte,
+   el saldo de hoy después y el ciclo sugerido.
+3. **`confirmar_propuesta`** convierte el plan y las opciones del usuario en
+   operaciones (`armarOperaciones`) y llama a `aplicar_propuesta`: **una sola
+   transacción**, `security invoker` (RLS y las políticas «mcp: … con permiso»).
+4. **`deshacer_importacion`** revierte todo con `deshacer_propuesta`.
+
+Cómo se evita duplicar:
+
+- **Llave por renglón** en `external_id`:
+  `edc:<cuenta>:<fecha>:<centavos con signo>:<hash de la descripción>:<repetición>`.
+  La repetición distingue renglones idénticos reales (dos «Bonificación» de $400 el
+  mismo día). Reimportar el mismo estado da 0 nuevos.
+- **Conciliación con lo legacy**, uno a uno, en tres pasadas:
+  1. mismo monto y fecha (operación o cargo);
+  2. mismo monto a ≤5 días con descripción parecida (a ≤3 días basta si la captura
+     no tiene descripción);
+  3. ±$1 a ≤5 días → posible duplicado (no se une solo: `incluir_dudosos`).
+
+  Lo que coincide y no tenía llave recibe la del renglón; los ajustes nunca cuentan
+  como coincidencia.
+- **MSI una sola vez**:
+  - las mensualidades nunca se registran;
+  - el plan se crea con `installments.clave` (`msi:<cuenta>:<compra>:<centavos>:<meses>`),
+    y su cargo es la compra de la lista (adoptada si ya estaba capturada) o lo que
+    el banco dice que se debe;
+  - un plan que ya existe se liga por llave o por parecido;
+  - el desfase sale del «n de M» del banco.
+- **Saldo**: el ajuste se calcula **dentro de la RPC** después de insertar y va
+  **con fecha del corte**, para que el saldo al corte sea el «saldo deudor total»
+  del banco. Con fecha de hoy, la app lo leería como pago. Si el usuario fijó su
+  saldo a mano después del corte, una compensación en esa fecha deja el saldo de
+  hoy como estaba (lo importado habla del pasado).
+- **Cifras del banco** en `card_statements`: fecha límite real, periodo, saldo
+  deudor total, MSI por facturar y límite (`origen = 'estado_cuenta'`). La app y el
+  cron las buscan por el corte más cercano (±3 días,
+  `src/dominio/estadoBanco.ts`), porque el banco mueve el corte. La fecha límite
+  del banco gana sobre la calculada.
+- **Opcional al confirmar**:
+  - `activar_estado_de_cuenta` (`track_statement`);
+  - `corregir_ciclo` (día de corte y de pago, o días de gracia si la fecha límite
+    cae más de un mes después);
+  - `cuenta_pagos` y `cuenta_transferencias` crean la transferencia completa.
+    Si la otra mitad ya estaba capturada, se convierte en vez de duplicarla.
+
+Privacidad: las pruebas usan estados **sintéticos** con la forma de cada banco;
+ningún estado real se guarda en el repo.
 
 ## Decisión: `aud` y el hook (diferencia con la spec)
 
