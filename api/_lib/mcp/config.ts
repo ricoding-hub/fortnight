@@ -11,7 +11,7 @@ export const URL_MCP = 'https://fortnight-ricoding.vercel.app/api/mcp'
 export const RUTA_METADATA = '/.well-known/oauth-protected-resource/api/mcp'
 
 /** Versión que se anuncia a los clientes. Una prueba la compara con package.json. */
-export const VERSION = '1.23.0'
+export const VERSION = '1.24.0'
 
 export function supabaseUrl(): string {
   return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '')

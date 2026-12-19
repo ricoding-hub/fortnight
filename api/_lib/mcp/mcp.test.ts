@@ -259,6 +259,10 @@ function baseSimulada(o: { negar?: boolean } = {}) {
     const q = {
       select: () => q,
       eq: (col: string, v: unknown) => ((filas = filas.filter((f) => f[col] === v)), q),
+      neq: (col: string, v: unknown) => ((filas = filas.filter((f) => f[col] !== v)), q),
+      gte: (col: string, v: string) => ((filas = filas.filter((f) => String(f[col]) >= v)), q),
+      lte: (col: string, v: string) => ((filas = filas.filter((f) => String(f[col]) <= v)), q),
+      limit: async (n: number) => ({ data: filas.slice(0, n), error: null }),
       order: async () => ({ data: filas, error: null }),
       maybeSingle: async () => ({ data: filas[0] ?? null, error: null }),
     }
@@ -303,7 +307,23 @@ describe('herramientas de escritura', () => {
     const { ep } = crear()
     const lista = await rpc(ep, 'tools/list', {}, await tk('c2'))
     const por = Object.fromEntries(lista.datos.result.tools.map((h: { name: string }) => [h.name, h]))
-    expect(Object.keys(por).sort()).toEqual(['actualizar_saldo', 'listar_categorias', 'listar_cuentas', 'registrar_movimiento'])
+    expect(Object.keys(por).sort()).toEqual([
+      'actualizar_saldo',
+      'buscar_movimientos',
+      'confirmar_propuesta',
+      'descartar_propuesta',
+      'deshacer_importacion',
+      'importar_estado_de_cuenta',
+      'listar_categorias',
+      'listar_cuentas',
+      'listar_msi',
+      'registrar_movimiento',
+      'ver_propuesta',
+    ])
+    expect(por.importar_estado_de_cuenta.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false })
+    expect(por.deshacer_importacion.annotations).toMatchObject({ destructiveHint: true })
+    expect(por.buscar_movimientos.annotations).toMatchObject({ readOnlyHint: true })
+    expect(por.listar_msi.annotations).toMatchObject({ readOnlyHint: true })
     expect(por.registrar_movimiento.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })
     expect(por.actualizar_saldo.annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true })
     expect(por.listar_categorias.annotations).toMatchObject({ readOnlyHint: true })
@@ -325,6 +345,60 @@ describe('herramientas de escritura', () => {
     const abono = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: NU, tipo: 'ingreso', monto: 1000, fecha: '2026-12-10' })
     expect(db.tablas.transactions.map((x) => x.amount)).toEqual([300, -1000])
     expect(abono.structuredContent.saldo_nuevo).toBe(3300)
+  })
+
+  it('con la misma llave de idempotencia no se duplica', async () => {
+    const { ep, db } = crear()
+    const t = await tk('c2')
+    const args = { cuenta_id: BBVA, tipo: 'gasto', monto: 89, descripcion: 'Farmacia', llave_idempotencia: 'ticket-0001' }
+    const a = await llamar(ep, t, 'registrar_movimiento', args)
+    const b = await llamar(ep, t, 'registrar_movimiento', args)
+    expect(db.tablas.transactions).toHaveLength(1)
+    expect(db.tablas.transactions[0]).toMatchObject({ external_id: 'mcp:ticket-0001', amount: -89 })
+    expect(a.structuredContent.ya_existia).toBe(false)
+    expect(b.structuredContent).toMatchObject({ ya_existia: true, movimiento: { id: a.structuredContent.movimiento.id } })
+    expect(b.content[0].text).toMatch(/Ya estaba registrado/)
+  })
+
+  it('un movimiento igual a ±2 días es posible duplicado; con forzar se registra', async () => {
+    const { ep, db } = crear()
+    const t = await tk('c2')
+    await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 50, fecha: '2026-12-15' })
+    const otra = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 50, fecha: '2026-12-16' })
+    expect(otra.isError).toBe(true)
+    expect(otra.content[0].text).toMatch(/Posible duplicado.*forzar/)
+    expect(db.tablas.transactions).toHaveLength(1)
+    const forzada = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 50, fecha: '2026-12-16', forzar: true })
+    expect(forzada.isError).toBeFalsy()
+    expect(db.tablas.transactions).toHaveLength(2)
+  })
+
+  it('un reembolso en tarjeta baja la deuda y conserva la categoría del gasto', async () => {
+    const { ep, db } = crear()
+    const r = await llamar(ep, await tk('c2'), 'registrar_movimiento', { cuenta_id: NU, tipo: 'reembolso', monto: 120, categoria: 'Comida' })
+    expect(r.isError).toBeFalsy()
+    expect(db.tablas.transactions[0]).toMatchObject({ amount: -120, category_id: 'cat-comida' })
+    expect(r.content[0].text).toMatch(/Reembolso de \$120\.00/)
+  })
+
+  it('importar un estado de cuenta pide permiso de escritura', async () => {
+    const { ep } = crear()
+    const r = await llamar(ep, await tk('c1'), 'importar_estado_de_cuenta', {
+      cuenta_id: NU,
+      resumen: { fecha_corte: '2026-12-06', saldo_total: 100 },
+      movimientos: [{ fecha: '2026-11-05', descripcion: 'X', monto: 10, naturaleza: 'compra' }],
+    })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/sólo lectura/)
+  })
+
+  it('el prompt para importar estados de cuenta está publicado', async () => {
+    const { ep } = crear()
+    const t = await tk('c1')
+    const lista = await rpc(ep, 'prompts/list', {}, t, 11)
+    expect(lista.datos.result.prompts.map((p: { name: string }) => p.name)).toContain('importar-estado-de-cuenta')
+    const p = await rpc(ep, 'prompts/get', { name: 'importar-estado-de-cuenta' }, t, 12)
+    expect(p.datos.result.messages[0].content.text).toMatch(/msi_mensualidad/)
   })
 
   it('actualizar_saldo guarda la diferencia como ajuste y no hace nada si ya cuadra', async () => {

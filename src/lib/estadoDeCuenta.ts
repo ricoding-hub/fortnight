@@ -1,4 +1,5 @@
 import { corteEn, proximoVencimiento, venceDelCorte, type CicloTarjeta } from '@/lib/cardCycle'
+import { correccionDelCorte } from '@/dominio/estadoBanco'
 import { addDays, dayInMonth, fromKey, toKey } from '@/lib/localDate'
 import { calendarioMsi, fechaDeCompra, registradoEl, type CalendarioMsi, type CargoMsi, type MesMsi } from '@/lib/msi'
 import type { Account, Installment, TransactionType } from '@/types'
@@ -71,6 +72,9 @@ export interface CorreccionEdc {
   cut_date: string
   no_interest_amount: number | string | null
   min_amount: number | string | null
+  /** Fecha límite real del banco (estado importado, migración 046). */
+  due_date?: string | null
+  origen?: string | null
 }
 
 export type EstadoEdc = 'sin-saldo' | 'pagado' | 'pendiente' | 'vencido'
@@ -342,7 +346,8 @@ export function estadosDeCuenta(i: {
       const msiNoFacturado = msiNoFacturadoEn(planes, c)
       const msiDelCorte = msiDelCorteEn(planes, c)
       const pngiCalculado = r2(Math.max(0, saldoAlCorte - msiNoFacturado))
-      const corr = i.correcciones.find((x) => x.account_id === t.id && String(x.cut_date).slice(0, 10) === c)
+      // ±3 días: el banco mueve el corte y la app lo calcula con el día configurado.
+      const corr = correccionDelCorte(i.correcciones, t.id, c)
       const pngiBanco = numONulo(corr?.no_interest_amount)
       const pngi = pngiBanco ?? pngiCalculado
       const abonos = despues.filter((m) => num(m.amount) < 0)
@@ -370,8 +375,11 @@ export function estadosDeCuenta(i: {
         despues.filter((m) => m.type === 'adjustment' && num(m.amount) > 0).reduce((s, m) => s + num(m.amount), 0),
       )
 
-      const { vence: venceDate, estimado } = vencimientos[idx]
-      const vence = toKey(venceDate)
+      const { vence: venceDate, estimado: estimadoCalc } = vencimientos[idx]
+      // La fecha límite que imprimió el banco gana sobre la calculada.
+      const venceBanco = corr?.due_date ? String(corr.due_date).slice(0, 10) : null
+      const vence = venceBanco ?? toKey(venceDate)
+      const estimado = venceBanco ? false : estimadoCalc
       const estado: EstadoEdc =
         pngi <= EPS ? 'sin-saldo' : falta <= EPS ? 'pagado' : i.hoy <= vence ? 'pendiente' : 'vencido'
       // Si después de su fecha límite ya hubo otro corte, su deuda vive en ese.

@@ -184,15 +184,7 @@ async function pullTransactions(
     })
     if (page.length === 0) break
 
-    const rows = page
-      .filter(
-        (tx) =>
-          (!tx.currency || tx.currency === 'MXN') &&
-          !tx.is_deleted &&
-          !tx.is_disable &&
-          isFinite(Number(tx.amount)),
-      )
-      .map((tx) => txToRow(tx, userId, account, categoryMap))
+    const rows = page.filter(esImportable).map((tx) => txToRow(tx, userId, account, categoryMap))
 
     if (rows.length > 0) {
       const { count, error } = await admin
@@ -212,7 +204,25 @@ async function pullTransactions(
   return inserted
 }
 
-function txToRow(
+/**
+ * ¿Se importa este movimiento? Sólo pesos, vivos y ya aplicados: un cargo
+ * pendiente puede volver con otro id cuando el banco lo aplica, y entonces
+ * quedaban los dos (y el pendiente a veces nunca se confirma).
+ */
+export function esImportable(tx: SyncfyTransaction): boolean {
+  return (!tx.currency || tx.currency === 'MXN') && !tx.is_deleted && !tx.is_disable && !tx.is_pending && isFinite(Number(tx.amount))
+}
+
+/**
+ * El día del movimiento en la Ciudad de México. Con `toISOString()` (UTC), una
+ * compra de las 7 de la noche caía al día siguiente: podía brincar el corte de
+ * la tarjeta y no coincidir con el estado de cuenta.
+ */
+export function diaEnMexico(epochSegundos: number): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date(epochSegundos * 1000))
+}
+
+export function txToRow(
   tx: SyncfyTransaction,
   userId: string,
   account: LocalAccount,
@@ -231,7 +241,7 @@ function txToRow(
     source: 'syncfy' as const,
     amount,
     description,
-    date: new Date(tx.dt_transaction * 1000).toISOString().slice(0, 10),
+    date: diaEnMexico(tx.dt_transaction),
     type: 'sync' as const,
     category_id: matchCategory(description, categoryMap),
   }

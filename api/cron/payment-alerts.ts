@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { esAbonoLigero, faltaDelEstado, pagosDesdeLigero, type MovFila, type PlanFila } from '../_lib/estadoTarjeta.js'
 import { barrerPendientes } from '../_lib/push.js'
 import { cortaHoy, esDiaDeCobro, preferenciasDe, tipoDeRecurrente, vencenManana, type RecurrenteFila } from '../_lib/recordatorios.js'
+import { correccionDelCorte, ventanaDelCorte } from '../../src/dominio/estadoBanco.js'
 
 const CRON_SECRET = process.env.CRON_SECRET ?? ''
 const SUPABASE_URL = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? ''
@@ -174,7 +175,13 @@ export async function GET(req: Request): Promise<Response> {
         const corte = pago.corte
         const [movsCompletos, corrRes, planesRes] = await Promise.all([
           sb.from('transactions').select('amount, date, type, installment_id').eq('account_id', account.id).gt('date', corte),
-          sb.from('card_statements').select('no_interest_amount').eq('account_id', account.id).eq('cut_date', corte).maybeSingle(),
+          // ±3 días: un estado importado guarda el corte real del banco.
+          sb
+            .from('card_statements')
+            .select('account_id, cut_date, no_interest_amount')
+            .eq('account_id', account.id)
+            .gte('cut_date', ventanaDelCorte(corte).desde)
+            .lte('cut_date', ventanaDelCorte(corte).hasta),
           sb.from('installments').select('*').eq('account_id', account.id),
         ])
         // Sin la migración 031 no existe `installment_id`: se piden sólo los
@@ -183,8 +190,10 @@ export async function GET(req: Request): Promise<Response> {
           movsCompletos.error && ['42703', 'PGRST204'].includes(String(movsCompletos.error.code))
             ? await sb.from('transactions').select('amount, date').eq('account_id', account.id).gt('date', corte)
             : movsCompletos
-        const banco =
-          !corrRes.error && corrRes.data?.no_interest_amount != null ? Number(corrRes.data.no_interest_amount) : null
+        const corr = corrRes.error
+          ? undefined
+          : correccionDelCorte((corrRes.data ?? []) as { account_id: string; cut_date: string; no_interest_amount: number | string | null }[], account.id, corte)
+        const banco = corr?.no_interest_amount != null ? Number(corr.no_interest_amount) : null
         if (!movsRes.error && (!planesRes.error || banco != null)) {
           const planes = (planesRes.error ? [] : (planesRes.data ?? [])) as PlanFila[]
           const cargos = new Map<string, string>()

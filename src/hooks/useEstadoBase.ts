@@ -49,6 +49,9 @@ export const MIGRACIONES: Record<string, string> = {
   '039': 'Estado de cuenta opcional',
   '042': 'Notificaciones push',
   '043': 'Avisos por tipo',
+  '044': 'Conexión con Claude (MCP)',
+  '045': 'Registrar desde Claude',
+  '046': 'Importar estados de cuenta',
 }
 
 interface Respuesta {
