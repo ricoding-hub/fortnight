@@ -309,6 +309,16 @@ describe('modo ligero: sólo fechas', () => {
     const e = estadoLigero(MP, [...BASE, mov('p', -500, '2026-10-20', { type: 'transfer', transfer_id: 'x' })], '2026-11-03')
     expect(e.ligero?.pagoDesdeCorte).toBe(true)
   })
+  it('con un estado importado, su fecha límite y su cifra ganan', () => {
+    const banco = (o: object) => [{ account_id: 'mp', cut_date: '2026-10-14', no_interest_amount: '1250.50', min_amount: null, due_date: '2026-11-09', origen: 'estado_cuenta', ...o }]
+    expect(estadoLigero(MP, BASE, '2026-11-03', undefined, banco({})).ligero).toMatchObject({ corte: '2026-10-14', vence: '2026-11-09', pideBanco: 1250.5, pagoDesdeCorte: false })
+    expect(estadoLigero(MP, BASE, '2026-11-03', undefined, banco({ no_interest_amount: 0 })).ligero?.pideBanco).toBe(0)
+    expect(estadoLigero(MP, BASE, '2026-11-03').ligero?.pideBanco).toBeNull()
+  })
+  it('la compensación negativa de una importación no es un pago', () => {
+    const compensa = { ...mov('c', -900, '2026-10-20', { type: 'adjustment' }), external_id: 'edc:compensa:x' }
+    expect(estadoLigero(MP, [...BASE, compensa], '2026-11-03').ligero?.pagoDesdeCorte).toBe(false)
+  })
   it('con gracia larga va primero la fecha límite más cercana', () => {
     const plata = { ...MP, cut_day: 1, payment_due_day: null, payment_grace_days: 60 }
     expect(estadoLigero(plata, [], '2026-10-20').ligero).toMatchObject({ corte: '2026-09-01', vence: '2026-10-31' })

@@ -47,6 +47,8 @@ export interface PlanExistente {
   month_status?: Record<string, unknown> | null
   billing_offset?: number | null
   clave?: string | null
+  /** ¿Su capital ya entró a la tarjeta? (tiene un movimiento `installment`). Sin dato, se supone que sí. */
+  tiene_cargo?: boolean
 }
 
 export type AccionMsi = 'ligar' | 'crear' | 'terminado'
@@ -58,6 +60,15 @@ export interface CargoPlan {
   origen: 'linea' | 'fila' | 'calculado'
   linea?: number
   fila_id?: string
+}
+
+/** Los números del plan según el banco, para corregir uno que ya existía. */
+export interface CorreccionMsi {
+  total: number
+  mensual: number
+  meses: number
+  inicio: string
+  billing_offset: number
 }
 
 export interface ResultadoMsi {
@@ -73,6 +84,8 @@ export interface ResultadoMsi {
   cero: boolean
   billing_offset: number
   cargo?: CargoPlan
+  /** Sólo al ligar: lo que habría que cambiarle al plan para que diga lo mismo que el banco. */
+  correccion?: CorreccionMsi
   /** Capital que el banco dice que se debe al corte, con la mensualidad de este corte. */
   banco_debe: number
   avisos: string[]
@@ -81,15 +94,44 @@ export interface ResultadoMsi {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const centavos = (n: number) => Math.round(n * 100)
 
-/** `msi:<cuenta>:<fecha compra>:<centavos del original>:<meses>`. */
-export function claveMsi(cuentaId: string, p: Pick<PlanEstado, 'fecha_compra' | 'monto_original' | 'meses'>): string {
-  return `msi:${cuentaId}:${p.fecha_compra}:${centavos(p.monto_original)}:${Math.round(p.meses)}`
+/**
+ * `msi:<cuenta>:<fecha compra>:<centavos del original>:<meses>`, y `:<n>` desde
+ * la segunda compra idéntica del mismo día (dos planes reales, no uno repetido).
+ */
+export function claveMsi(cuentaId: string, p: Pick<PlanEstado, 'fecha_compra' | 'monto_original' | 'meses'>, repeticion = 0): string {
+  const base = `msi:${cuentaId}:${p.fecha_compra}:${centavos(p.monto_original)}:${Math.round(p.meses)}`
+  return repeticion > 0 ? `${base}:${repeticion}` : base
+}
+
+/**
+ * Los números con los que el plan da el pendiente del banco.
+ *
+ * El «monto original» no siempre sirve: si el banco aplicó una bonificación al
+ * capital (Buen Fin), original − lo cobrado es más de lo que de verdad se debe.
+ * Entonces el total es lo cobrado más lo que falta, y el plan termina antes. Si
+ * el pendiente es MAYOR que lo esperado no se toca nada: suele ser una
+ * mensualidad mal leída, y sólo se avisa.
+ */
+export function cifrasDelBanco(p: PlanEstado): { total: number; meses: number; bonificado: number; de_mas: number } {
+  const meses = Math.max(1, Math.round(p.meses))
+  const actual = Math.min(meses, Math.max(0, Math.round(p.mensualidad_actual)))
+  const total = r2(p.monto_original)
+  const esperado = actual >= meses ? 0 : Math.max(0, r2(total - p.mensualidad * actual))
+  const diferencia = r2(esperado - p.saldo_tras_corte)
+  if (diferencia <= 1) return { total, meses, bonificado: 0, de_mas: diferencia < -1 ? r2(-diferencia) : 0 }
+  const faltan = p.saldo_tras_corte <= 0.005 ? 0 : Math.max(1, Math.ceil(r2(p.saldo_tras_corte / p.mensualidad) - 0.01))
+  return {
+    total: r2(p.mensualidad * actual + p.saldo_tras_corte),
+    meses: Math.min(meses, Math.max(1, actual + faltan)),
+    bonificado: diferencia,
+    de_mas: 0,
+  }
 }
 
 /** El nombre del plan sin el ruido del banco («12M S/INT», «A 12 MSI», «; TD ***9999»). */
 export function nombrePlan(descripcion: string): string {
   const limpio = descripcion
-    .replace(/;?\s*(tarjeta digital|td)\s*\*+\s*\d+/gi, '')
+    .replace(/;\s*(tarjeta digital|td)\b(\s*\*+\s*\d+)?|\b(tarjeta digital|td)\s*\*+\s*\d+/gi, '')
     .replace(/\b\d{1,2}\s*M\s*S\s*\/\s*INT\b/gi, '')
     .replace(/\bA\s+\d{1,2}\s+MSI\b/gi, '')
     .replace(/\b\d{1,2}\s+DE\s+\d{1,2}\b/gi, '')
@@ -131,80 +173,173 @@ interface Entrada {
   filas: Map<string, { type: string; installment_id?: string | null }>
 }
 
+const dia = (x: string) => String(x).slice(0, 10)
+
+/**
+ * ¿Qué plan de Fortnight es cada MSI del banco? Uno a uno, por reglas de la más
+ * segura a la menos, y en cada regla gana la pareja más cercana (no la primera).
+ *
+ * Quien captura un plan a mano le pone SU nombre («MP - Primo»), redondea el
+ * total y a veces pone la fecha en que lo registró. Por eso el nombre es lo
+ * último que se mira, y con el mismo total y los mismos meses se aceptan hasta
+ * 45 días de diferencia. También se compara contra el renglón de la compra: el
+ * banco puede listar el plan ya con la bonificación restada, y el usuario
+ * capturó lo que pagó.
+ */
+function emparejar(e: Entrada, claves: string[]): Map<number, PlanExistente> {
+  const pareja = new Map<number, PlanExistente>()
+  const usados = new Set<string>()
+  const unir = (i: number, x: PlanExistente) => {
+    pareja.set(i, x)
+    usados.add(x.id)
+  }
+  const lineaDe = (p: PlanEstado) => (p.linea_compra != null ? e.lineas.find((l) => l.i === p.linea_compra) : undefined)
+
+  // 1. La misma llave: se importó antes.
+  e.planes.forEach((_, i) => {
+    const x = e.existentes.find((x) => !usados.has(x.id) && x.clave === claves[i])
+    if (x) unir(i, x)
+  })
+  // 2. La compra de la lista ya es el cargo de un plan.
+  e.planes.forEach((p, i) => {
+    if (pareja.has(i)) return
+    const fila = lineaDe(p)?.fila_id
+    const plan = fila ? e.filas.get(fila)?.installment_id : null
+    const x = plan ? e.existentes.find((x) => !usados.has(x.id) && x.id === plan) : undefined
+    if (x) unir(i, x)
+  })
+
+  /** `distancia` devuelve null si no son el mismo plan. */
+  const porRegla = (distancia: (p: PlanEstado, x: PlanExistente) => number | null) => {
+    const candidatos: { i: number; x: PlanExistente; d: number }[] = []
+    e.planes.forEach((p, i) => {
+      if (pareja.has(i)) return
+      for (const x of e.existentes) {
+        if (usados.has(x.id) || Math.round(Number(x.months_total)) !== Math.round(p.meses)) continue
+        const d = distancia(p, x)
+        if (d != null) candidatos.push({ i, x, d })
+      }
+    })
+    candidatos.sort((a, b) => a.d - b.d)
+    for (const c of candidatos) if (!pareja.has(c.i) && !usados.has(c.x.id)) unir(c.i, c.x)
+  }
+
+  // 3. Mismo total. Un plan que ya trae llave es de OTRA compra del banco: sólo
+  //    se acepta si es casi idéntico (la fecha se leyó distinto esta vez).
+  porRegla((p, x) => {
+    const dif = Math.abs(Number(x.total_amount) - p.monto_original)
+    const dias = diasEntre(dia(x.start_date), p.fecha_compra)
+    if (x.clave ? dif > 0.05 || dias > 3 : dif > 1 || dias > 45) return null
+    return dias + dif
+  })
+  // 4. Mismo total que el renglón de la compra.
+  porRegla((p, x) => {
+    const monto = lineaDe(p)?.monto
+    if (monto == null || x.clave) return null
+    const dif = Math.abs(Number(x.total_amount) - Math.abs(monto))
+    const dias = diasEntre(dia(x.start_date), p.fecha_compra)
+    return dif > 1 || dias > 10 ? null : dias + dif
+  })
+  // 5. Misma mensualidad y nombre parecido.
+  porRegla((p, x) => {
+    if (x.clave || Math.abs(Number(x.monthly_amount) - p.mensualidad) > 1) return null
+    const parecido = similitud(normalizarDescripcion(x.name), normalizarDescripcion(p.descripcion))
+    return parecido >= 0.5 ? diasEntre(dia(x.start_date), p.fecha_compra) : null
+  })
+  return pareja
+}
+
 /** Planea qué hacer con cada MSI del estado. */
 export function planearMsi(e: Entrada): ResultadoMsi[] {
-  const usados = new Set<string>()
+  const vistas = new Map<string, number>()
+  const claves = e.planes.map((p) => {
+    const k = claveMsi(e.cuentaId, p)
+    const n = vistas.get(k) ?? 0
+    vistas.set(k, n + 1)
+    return claveMsi(e.cuentaId, p, n)
+  })
+  const parejas = emparejar(e, claves)
+
   return e.planes.map((p, i) => {
-    const clave = claveMsi(e.cuentaId, p)
     const avisos: string[] = []
     const actual = Math.max(0, Math.round(p.mensualidad_actual))
     const banco_debe = r2(p.saldo_tras_corte + (actual > 0 ? p.mensualidad : 0))
+    const cifras = cifrasDelBanco(p)
+    if (cifras.de_mas > 0 && (p.tasa_cero ?? true)) {
+      avisos.push(`El banco dice que faltan ${p.saldo_tras_corte.toFixed(2)}, ${cifras.de_mas.toFixed(2)} más de lo que da la mensualidad ${actual} de ${Math.round(p.meses)}: revisa mensualidad_actual.`)
+    }
     const base = {
       i,
-      clave,
+      clave: claves[i],
       nombre: nombrePlan(p.descripcion),
-      total: r2(p.monto_original),
+      total: cifras.total,
       mensual: r2(p.mensualidad),
-      meses: Math.round(p.meses),
+      meses: cifras.meses,
       inicio: p.fecha_compra,
       cero: p.tasa_cero ?? true,
       banco_debe,
     }
 
-    // ¿Ya existe en Fortnight? Primero por llave; luego por la compra adoptada; luego por parecido.
+    // Mensualidades que se recorren: lo que la app diría en este corte menos lo que cobra el banco.
+    let offset = 0
+    const nApp = mensualidadEnCorte(e.ciclo, p.fecha_compra, e.corte, 0)
+    const recorre = nApp == null ? 0 : nApp - actual
+    if (recorre > 0) offset = Math.min(12, recorre)
+
+    // El renglón de la compra es el cargo del plan: se inserta como tal, o se
+    // convierte la fila si ya estaba capturada como gasto.
     const lineaCompra = p.linea_compra != null ? e.lineas.find((l) => l.i === p.linea_compra) : undefined
     const filaCompra = lineaCompra?.fila_id ? e.filas.get(lineaCompra.fila_id) : undefined
-    const existente =
-      e.existentes.find((x) => !usados.has(x.id) && x.clave === clave) ??
-      (filaCompra?.installment_id ? e.existentes.find((x) => !usados.has(x.id) && x.id === filaCompra.installment_id) : undefined) ??
-      e.existentes.find(
-        (x) =>
-          !usados.has(x.id) &&
-          Math.round(Number(x.months_total)) === base.meses &&
-          Math.abs(Number(x.total_amount) - base.total) <= 1 &&
-          diasEntre(String(x.start_date).slice(0, 10), p.fecha_compra) <= 10,
-      ) ??
-      e.existentes.find(
-        (x) =>
-          !usados.has(x.id) &&
-          Math.round(Number(x.months_total)) === base.meses &&
-          Math.abs(Number(x.monthly_amount) - base.mensual) <= 1 &&
-          similitud(normalizarDescripcion(x.name), normalizarDescripcion(p.descripcion)) >= 0.5,
-      )
-
-    if (existente) {
-      usados.add(existente.id)
-      const offset = Math.max(0, Math.round(Number(existente.billing_offset) || 0))
-      const n = mensualidadEnCorte(e.ciclo, String(existente.start_date).slice(0, 10), e.corte, offset)
-      if (actual > 0 && n != null && n !== actual) {
-        avisos.push(`El banco cobra la mensualidad ${actual} de ${base.meses}; en Fortnight esta sería la ${n}. Revisa la fecha de compra del plan.`)
-      }
-      return { ...base, accion: 'ligar' as const, installment_id: existente.id, billing_offset: offset, avisos }
+    let compra: CargoPlan | undefined
+    if (lineaCompra && (lineaCompra.estado === 'nuevo' || lineaCompra.estado === 'posible_duplicado')) {
+      compra = { monto: Math.abs(lineaCompra.monto ?? 0), fecha: e.fechaDeLinea(lineaCompra.i) ?? p.fecha_compra, origen: 'linea', linea: lineaCompra.i }
+    } else if (lineaCompra?.fila_id && filaCompra && !filaCompra.installment_id && (filaCompra.type === 'transaction' || filaCompra.type === 'sync')) {
+      compra = { monto: Math.abs(lineaCompra.monto ?? 0), fecha: e.fechaDeLinea(lineaCompra.i) ?? p.fecha_compra, origen: 'fila', fila_id: lineaCompra.fila_id, linea: lineaCompra.i }
     }
 
+    const existente = parejas.get(i)
+    if (existente) {
+      const suyo = Math.max(0, Math.round(Number(existente.billing_offset) || 0))
+      const inicioSuyo = dia(existente.start_date)
+      const n = mensualidadEnCorte(e.ciclo, inicioSuyo, e.corte, suyo)
+      const difiere =
+        Math.abs(Number(existente.total_amount) - base.total) > 1 ||
+        Math.abs(Number(existente.monthly_amount) - base.mensual) > 1 ||
+        Math.round(Number(existente.months_total)) !== base.meses ||
+        (actual > 0 && n != null && n !== actual)
+      const correccion = difiere ? { total: base.total, mensual: base.mensual, meses: base.meses, inicio: base.inicio, billing_offset: offset } : undefined
+      if (correccion) {
+        avisos.push(
+          `Tu plan «${existente.name}» dice ${Number(existente.total_amount).toFixed(2)} a ${Math.round(Number(existente.months_total))} meses` +
+            `${n != null && n > 0 ? ` y en este corte iría en la ${n}` : ''}; el banco cobra la ${actual} y después faltan ${p.saldo_tras_corte.toFixed(2)}. Se puede corregir (corregir_msi).`,
+        )
+      }
+      return {
+        ...base,
+        nombre: existente.name,
+        accion: 'ligar' as const,
+        installment_id: existente.id,
+        billing_offset: suyo,
+        // Sólo si el plan no tenía cargo: con uno, la compra contaría dos veces.
+        ...(compra && existente.tiene_cargo === false ? { cargo: compra } : {}),
+        ...(correccion ? { correccion } : {}),
+        avisos,
+      }
+    }
+
+    if (cifras.bonificado > 0) {
+      avisos.push(`El banco bonificó ${cifras.bonificado.toFixed(2)} al capital: el plan se registra con lo que de verdad falta (${p.saldo_tras_corte.toFixed(2)} después de este corte, hasta la mensualidad ${cifras.meses}).`)
+    }
     if (banco_debe <= 0.005) {
       return { ...base, accion: 'terminado' as const, billing_offset: 0, avisos }
     }
 
-    // Mensualidades que se recorren: lo que la app diría en este corte menos lo que cobra el banco.
-    let offset = 0
-    const nApp = mensualidadEnCorte(e.ciclo, p.fecha_compra, e.corte, 0)
-    if (nApp != null) {
-      offset = nApp - actual
-      if (offset < 0) {
-        avisos.push(`El banco va adelantado (mensualidad ${actual}; por fecha sería la ${nApp}). Revisa la fecha de compra.`)
-        offset = 0
-      } else if (offset > 12) {
-        avisos.push(`El plan empieza a cobrarse ${offset} cortes después de la compra; se dejó en 12.`)
-        offset = 12
-      }
-    }
+    if (recorre < 0) avisos.push(`El banco va adelantado (mensualidad ${actual}; por fecha sería la ${nApp}). Revisa la fecha de compra.`)
+    if (recorre > 12) avisos.push(`El plan empieza a cobrarse ${recorre} cortes después de la compra; se dejó en 12.`)
 
     let cargo: CargoPlan
-    if (lineaCompra && (lineaCompra.estado === 'nuevo' || lineaCompra.estado === 'posible_duplicado')) {
-      cargo = { monto: Math.abs(lineaCompra.monto ?? 0), fecha: e.fechaDeLinea(lineaCompra.i) ?? p.fecha_compra, origen: 'linea', linea: lineaCompra.i }
-    } else if (lineaCompra?.fila_id && filaCompra && !filaCompra.installment_id && (filaCompra.type === 'transaction' || filaCompra.type === 'sync')) {
-      cargo = { monto: Math.abs(lineaCompra.monto ?? 0), fecha: e.fechaDeLinea(lineaCompra.i) ?? p.fecha_compra, origen: 'fila', fila_id: lineaCompra.fila_id, linea: lineaCompra.i }
+    if (compra) {
+      cargo = compra
     } else {
       // La compra no está en la lista: se carga lo que el banco dice que se debe.
       const plan = {
@@ -223,8 +358,8 @@ export function planearMsi(e: Entrada): ResultadoMsi[] {
       }
       cargo = { monto: banco_debe, fecha: p.fecha_compra, origen: 'calculado' }
     }
-    if (cargo.origen !== 'calculado' && Math.abs(cargo.monto - base.total) > 1) {
-      avisos.push(`La compra en la lista (${cargo.monto.toFixed(2)}) no es el monto del plan (${base.total.toFixed(2)}); el banco lo ajustó con abonos.`)
+    if (cargo.origen !== 'calculado' && Math.abs(cargo.monto - p.monto_original) > 1) {
+      avisos.push(`La compra en la lista (${cargo.monto.toFixed(2)}) no es el monto del plan (${r2(p.monto_original).toFixed(2)}); el banco lo ajustó con abonos.`)
     }
     return { ...base, accion: 'crear' as const, billing_offset: offset, cargo, avisos }
   })

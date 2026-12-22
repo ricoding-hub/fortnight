@@ -435,7 +435,7 @@ export function useInstallments() {
     })
     const deGasto = new Set(foto.categoriasDeGasto)
     for (const t of foto.tarjetas) {
-      if (!t.track_statement) estados[t.id] = estadoLigero(t, foto.movs, hoy, deGasto)
+      if (!t.track_statement) estados[t.id] = estadoLigero(t, foto.movs, hoy, deGasto, foto.correcciones)
     }
     // Las mensualidades de tarjeta las cubren los pagos de cada estado de cuenta.
     // Sin un estado confiable, no se opina: decide la fecha.

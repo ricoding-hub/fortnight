@@ -13,7 +13,16 @@ import {
   type TipoCuenta,
 } from '../../../../src/dominio/conciliacion.js'
 import { addDays, fromKey, toKey } from '../../../../src/dominio/fechas.js'
-import { cicloSugerido, planearMsi, type CicloSugerido, type PlanEstado, type PlanExistente, type ResultadoMsi } from '../../../../src/dominio/msiImport.js'
+import {
+  cicloSugerido,
+  nombrePlan,
+  planearMsi,
+  type CicloSugerido,
+  type CorreccionMsi,
+  type PlanEstado,
+  type PlanExistente,
+  type ResultadoMsi,
+} from '../../../../src/dominio/msiImport.js'
 import { ErrorHerramienta, esquemaFecha, esquemaMonto, falla, listarCategorias, normal, SOLO_LECTURA } from './escritura.js'
 
 /**
@@ -97,6 +106,7 @@ export const entradaConfirmar = z.object({
   conservar_saldo_actual: z.boolean().optional().describe('Si el usuario fijó su saldo después del corte, conservarlo (por omisión, sí)'),
   activar_estado_de_cuenta: z.boolean().optional().describe('Tarjeta: activar «Calcular mi estado de cuenta» con las cifras del banco'),
   corregir_ciclo: z.boolean().optional().describe('Tarjeta: poner el día de corte y de pago que dice el banco'),
+  corregir_msi: z.boolean().optional().describe('Poner a los planes de MSI ya registrados el total, los meses y la fecha que dice el banco (conserva el nombre del usuario)'),
   cuenta_pagos: z.string().uuid().optional().describe('Cuenta de donde salieron los pagos a la tarjeta (crea la transferencia completa)'),
   cuenta_transferencias: z.string().uuid().optional().describe('Cuenta propia a la que llegaron las transferencias propias'),
 })
@@ -125,7 +135,16 @@ export const salidaImportar = z.object({
   posibles_duplicados: z.array(renglonCorto.extend({ parecido_a: z.object({ fecha: z.string(), descripcion: z.string().nullable(), monto: z.number() }) })),
   solo_en_fortnight: z.array(z.object({ fecha: z.string(), descripcion: z.string().nullable(), monto: z.number() })).describe('Del periodo, no vienen en el estado. Nunca se borran'),
   msi: z.array(
-    z.object({ i: z.number(), nombre: z.string(), accion: z.enum(['ligar', 'crear', 'terminado']), cargo: z.number().nullable(), avisos: z.array(z.string()) }),
+    z.object({
+      i: z.number(),
+      nombre: z.string().describe('El nombre en Fortnight (al ligar, el que puso el usuario)'),
+      en_el_banco: z.string().describe('Cómo lo llama el estado de cuenta'),
+      accion: z.enum(['ligar', 'crear', 'terminado']),
+      cargo: z.number().nullable(),
+      falta_tras_corte: z.number().describe('Capital que falta después de este corte, según el banco'),
+      correccion: z.object({ total: z.number(), mensual: z.number(), meses: z.number(), inicio: z.string() }).nullable().describe('Lo que cambiaría con corregir_msi'),
+      avisos: z.array(z.string()),
+    }),
   ),
   saldo: z.object({
     actual: z.number(),
@@ -139,7 +158,11 @@ export const salidaImportar = z.object({
     .object({ cut_day: z.number(), payment_due_day: z.number().nullable(), payment_grace_days: z.number().nullable() })
     .nullable()
     .describe('El ciclo del banco cuando no coincide con el de la tarjeta (corregir_ciclo)'),
-  requiere: z.object({ cuenta_transferencias: z.boolean(), cuenta_pagos_sugerida: z.boolean() }),
+  requiere: z.object({
+    cuenta_transferencias: z.boolean(),
+    cuenta_pagos_sugerida: z.boolean(),
+    corregir_msi_sugerido: z.boolean().describe('Hay planes registrados que no dicen lo mismo que el banco'),
+  }),
   avisos: z.array(z.string()),
 })
 export type SalidaImportar = z.infer<typeof salidaImportar>
@@ -150,6 +173,7 @@ export const salidaConfirmar = z.object({
   ligados: z.number(),
   msi_creados: z.number(),
   msi_ligados: z.number(),
+  msi_corregidos: z.number(),
   ajuste: z.number(),
   compensacion: z.number(),
   saldo_nuevo: z.number().nullable(),
@@ -302,7 +326,13 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
   })
 
   // Una compra a meses cuyo plan ya existe no se vuelve a crear: el plan ya tiene su cargo.
-  const comprasDePlanLigado = new Set(msi.filter((p) => p.accion === 'ligar').map((p) => e.msi[p.i].linea_compra).filter((x): x is number => x != null))
+  // (Si no lo tenía, el renglón ES su cargo y se queda como nuevo.)
+  const comprasDePlanLigado = new Set(
+    msi
+      .filter((p) => p.accion === 'ligar' && !p.cargo)
+      .map((p) => e.msi[p.i].linea_compra)
+      .filter((x): x is number => x != null),
+  )
   for (const r of renglones) {
     if (comprasDePlanLigado.has(r.i) && (r.estado === 'nuevo' || r.estado === 'posible_duplicado')) r.estado = 'coincide'
   }
@@ -398,7 +428,16 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
     solo_en_fortnight: soloEnPeriodo(conc.solo_en_fortnight, e.resumen.periodo_inicio ?? toKey(addDays(fromKey(corte), -31)), corte)
       .slice(0, 40)
       .map((f) => ({ fecha: f.date, descripcion: f.description, monto: Number(f.amount) })),
-    msi: msi.map((p) => ({ i: p.i, nombre: p.nombre, accion: p.accion, cargo: p.cargo?.monto ?? null, avisos: p.avisos })),
+    msi: msi.map((p) => ({
+      i: p.i,
+      nombre: p.nombre,
+      en_el_banco: nombrePlan(e.msi[p.i].descripcion),
+      accion: p.accion,
+      cargo: p.cargo?.monto ?? null,
+      falta_tras_corte: r2(e.msi[p.i].saldo_tras_corte),
+      correccion: p.correccion ? { total: p.correccion.total, mensual: p.correccion.mensual, meses: p.correccion.meses, inicio: p.correccion.inicio } : null,
+      avisos: p.avisos,
+    })),
     saldo: {
       actual: balance,
       al_corte_en_fortnight: alCorteHoy,
@@ -408,7 +447,7 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
       conserva_saldo_fijado: ctx.observacion,
     },
     ciclo_sugerido: cambiaCiclo ? sugerido : null,
-    requiere: { cuenta_transferencias: transferencias, cuenta_pagos_sugerida: pagos },
+    requiere: { cuenta_transferencias: transferencias, cuenta_pagos_sugerida: pagos, corregir_msi_sugerido: msi.some((p) => p.correccion) },
     avisos,
   }
 
@@ -443,6 +482,7 @@ export interface ContextoConfirmar {
 export interface Operaciones {
   msi_crear: Record<string, unknown>[]
   msi_ligar: { id: string; clave: string }[]
+  msi_corregir: ({ id: string } & CorreccionMsi)[]
   insertar: Record<string, unknown>[]
   ligar: { id: string; clave: string }[]
   adoptar: { id: string; msi: string }[]
@@ -457,10 +497,10 @@ export function armarOperaciones(plan: PlanImportacion, o: EntradaConfirmar, ctx
   const excluir = new Set(o.excluir ?? [])
   const dudosos = new Set(o.incluir_dudosos ?? [])
   const cuentaId = plan.cuenta.id
-  const ops: Operaciones = { msi_crear: [], msi_ligar: [], insertar: [], ligar: [], adoptar: [], transferir: [] }
+  const ops: Operaciones = { msi_crear: [], msi_ligar: [], msi_corregir: [], insertar: [], ligar: [], adoptar: [], transferir: [] }
 
   const planPorLinea = new Map<number, ResultadoMsi>()
-  for (const p of plan.msi) if (p.accion === 'crear' && p.cargo?.origen === 'linea' && p.cargo.linea != null) planPorLinea.set(p.cargo.linea, p)
+  for (const p of plan.msi) if (p.accion !== 'terminado' && p.cargo?.origen === 'linea' && p.cargo.linea != null) planPorLinea.set(p.cargo.linea, p)
 
   const elegidos = plan.renglones.filter((r) => (r.estado === 'nuevo' && !excluir.has(r.i)) || (r.estado === 'posible_duplicado' && dudosos.has(r.i)))
   const necesitaDestino = elegidos.some((r) => r.naturaleza === 'transferencia_propia')
@@ -525,6 +565,8 @@ export function armarOperaciones(plan: PlanImportacion, o: EntradaConfirmar, ctx
   for (const p of plan.msi) {
     if (p.accion === 'ligar' && p.installment_id) {
       ops.msi_ligar.push({ id: p.installment_id, clave: p.clave })
+      if (o.corregir_msi && p.correccion) ops.msi_corregir.push({ id: p.installment_id, ...p.correccion })
+      if (p.cargo?.origen === 'fila' && p.cargo.fila_id) ops.adoptar.push({ id: p.cargo.fila_id, msi: p.clave })
       continue
     }
     if (p.accion !== 'crear' || !p.cargo) continue
@@ -606,7 +648,17 @@ async function planesDe(sb: SupabaseClient, cuentaId: string): Promise<PlanExist
   let r = await sb.from('installments').select(`${cols}, clave`).eq('account_id', cuentaId)
   if (r.error && ['42703', 'PGRST204'].includes(String(r.error.code))) r = (await sb.from('installments').select(cols).eq('account_id', cuentaId)) as typeof r
   if (r.error) falla('leer los MSI', r.error)
-  return (r.data ?? []) as PlanExistente[]
+  const planes = (r.data ?? []) as PlanExistente[]
+  if (planes.length === 0) return planes
+  // ¿Cuáles ya tienen su capital en la tarjeta? Los que no, reciben la compra de la lista.
+  const c = await sb
+    .from('transactions')
+    .select('installment_id')
+    .in('installment_id', planes.map((p) => p.id))
+    .eq('type', 'installment')
+  if (c.error) falla('leer los cargos de MSI', c.error)
+  const conCargo = new Set(((c.data ?? []) as { installment_id: string }[]).map((x) => x.installment_id))
+  return planes.map((p) => ({ ...p, tiene_cargo: conCargo.has(p.id) }))
 }
 
 export async function importarEstadoDeCuenta(sb: SupabaseClient, clientId: string | null, hoy: string, e: EntradaImportar): Promise<SalidaImportar> {
@@ -654,6 +706,7 @@ const ERRORES_RPC: Record<string, string> = {
   propuesta_descartada: 'Esa propuesta se descartó. Vuelve a importar el estado.',
   propuesta_deshecha: 'Esa propuesta ya se deshizo.',
   propuesta_pendiente: 'Esa propuesta todavía no se aplica: no hay nada que deshacer.',
+  propuesta_posterior: 'Después de ésa importaste otro estado de la misma cuenta. Deshaz primero el más reciente (listar_propuestas).',
 }
 
 function fallaRpc(accion: string, error: { code?: string | null; message?: string | null }): never {
@@ -700,6 +753,7 @@ export async function confirmarPropuesta(sb: SupabaseClient, e: EntradaConfirmar
     ligados: largo('ligadas') + largo('adoptadas') + largo('transferidas'),
     msi_creados: largo('msi_creados'),
     msi_ligados: largo('msi_ligados'),
+    msi_corregidos: largo('msi_corregidos'),
     ajuste: Number(d.ajuste) || 0,
     compensacion: Number(d.compensacion) || 0,
     saldo_nuevo: d.saldo_nuevo == null ? null : Number(d.saldo_nuevo),
@@ -735,6 +789,60 @@ export async function verPropuesta(sb: SupabaseClient, id: string) {
   }
 }
 
+export const entradaListarPropuestas = z.object({ cuenta_id: z.string().uuid().optional() })
+export const salidaListarPropuestas = z.object({
+  propuestas: z.array(
+    z.object({
+      propuesta_id: z.string(),
+      cuenta: z.string(),
+      corte: z.string().nullable(),
+      estado: z.enum(['pendiente', 'vencida', 'aplicada', 'descartada', 'deshecha']),
+      renglones_nuevos: z.number().nullable(),
+      creada_en: z.string(),
+      aplicada_en: z.string().nullable(),
+    }),
+  ),
+})
+export type SalidaListarPropuestas = z.infer<typeof salidaListarPropuestas>
+
+/** Las importaciones más recientes, para ver o deshacer una desde otra conversación. */
+export async function listarPropuestas(sb: SupabaseClient, e: z.infer<typeof entradaListarPropuestas>, ahora = new Date()): Promise<SalidaListarPropuestas> {
+  let q = sb
+    .from('mcp_propuestas')
+    .select('id, estado, creada_en, aplicada_en, vence_en, corte:plan->>corte, nuevos:plan->resumen->conteo->nuevos, accounts(name)')
+    .order('creada_en', { ascending: false })
+  if (e.cuenta_id) q = q.eq('account_id', e.cuenta_id)
+  const r = await q.limit(50)
+  if (r.error) falla('leer las propuestas', r.error)
+  type Fila = {
+    id: string
+    estado: 'pendiente' | 'aplicada' | 'descartada' | 'deshecha'
+    creada_en: string
+    aplicada_en: string | null
+    vence_en: string
+    corte: string | null
+    nuevos: number | string | null
+    accounts: { name: string } | null
+  }
+  return {
+    propuestas: ((r.data ?? []) as unknown as Fila[]).map((f) => ({
+      propuesta_id: f.id,
+      cuenta: f.accounts?.name ?? '',
+      corte: f.corte ?? null,
+      estado: f.estado === 'pendiente' && new Date(f.vence_en) < ahora ? 'vencida' : f.estado,
+      renglones_nuevos: f.nuevos == null ? null : Number(f.nuevos),
+      creada_en: String(f.creada_en),
+      aplicada_en: f.aplicada_en ? String(f.aplicada_en) : null,
+    })),
+  }
+}
+
+export function textoListarPropuestas(s: SalidaListarPropuestas): string {
+  if (!s.propuestas.length) return 'No has importado estados de cuenta.'
+  const aplicadas = s.propuestas.filter((p) => p.estado === 'aplicada')
+  return `${s.propuestas.length} propuestas; ${aplicadas.length} aplicadas${aplicadas.length ? `: ${aplicadas.map((p) => `${p.cuenta} al ${p.corte}`).join(', ')}` : ''}.`
+}
+
 /* ── Textos cortos para el usuario ───────────────────────────────────────── */
 
 const mxn = (n: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n)
@@ -756,7 +864,7 @@ export function textoImportar(s: SalidaImportar): string {
 
 export function textoConfirmar(s: SalidaConfirmar): string {
   const partes = [`Listo: ${s.creados} movimientos creados, ${s.ligados} ligados a lo que ya tenías.`]
-  if (s.msi_creados || s.msi_ligados) partes.push(`MSI: ${s.msi_creados} creados, ${s.msi_ligados} ligados.`)
+  if (s.msi_creados || s.msi_ligados || s.msi_corregidos) partes.push(`MSI: ${s.msi_creados} creados, ${s.msi_ligados} ligados, ${s.msi_corregidos} corregidos.`)
   if (s.ajuste) partes.push(`Ajuste al corte: ${mxn(s.ajuste)}.`)
   if (s.compensacion) partes.push(`Se conservó el saldo que fijaste (compensación ${mxn(s.compensacion)}).`)
   if (s.saldo_nuevo != null) partes.push(`Saldo de hoy: ${mxn(s.saldo_nuevo)}.`)

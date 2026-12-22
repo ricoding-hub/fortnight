@@ -108,6 +108,7 @@ lectura, vuelve a conectar y elige Leer y registrar».
 | `descartar_propuesta` | Descarta una propuesta pendiente | escritura |
 | `deshacer_importacion` | Revierte todo lo que aplicó una propuesta (RPC `deshacer_propuesta`) | escritura |
 | `ver_propuesta` | Estado y resumen de una propuesta | lectura |
+| `listar_propuestas` | Importaciones recientes con su id y estado | lectura |
 | `buscar_movimientos` | Movimientos por cuenta, fechas o texto, paginados (≤ 200) | lectura |
 | `listar_msi` | Compras a meses con su avance | lectura |
 
@@ -156,7 +157,8 @@ que sí.
 3. **`confirmar_propuesta`** convierte el plan y las opciones del usuario en
    operaciones (`armarOperaciones`) y llama a `aplicar_propuesta`: **una sola
    transacción**, `security invoker` (RLS y las políticas «mcp: … con permiso»).
-4. **`deshacer_importacion`** revierte todo con `deshacer_propuesta`.
+4. **`deshacer_importacion`** revierte todo con `deshacer_propuesta`, de la
+   importación más reciente de la cuenta a la más vieja. `listar_propuestas` da el id.
 
 Cómo se evita duplicar:
 
@@ -177,7 +179,13 @@ Cómo se evita duplicar:
   - el plan se crea con `installments.clave` (`msi:<cuenta>:<compra>:<centavos>:<meses>`),
     y su cargo es la compra de la lista (adoptada si ya estaba capturada) o lo que
     el banco dice que se debe;
-  - un plan que ya existe se liga por llave o por parecido;
+  - un plan que ya existe se liga por llave; si no, con los mismos meses, por el
+    mismo total (±$1, ≤45 días), por el monto del renglón de la compra (≤10 días)
+    o por mensualidad y nombre. Uno a uno, y gana la pareja más cercana. Quien
+    captura a mano pone su nombre, redondea y a veces pone otra fecha;
+  - si el plan ligado no dice lo mismo que el banco, la propuesta trae la
+    `correccion` y `corregir_msi` la aplica sin cambiarle el nombre. Con una
+    bonificación al capital, el total es lo cobrado más lo que falta;
   - el desfase sale del «n de M» del banco.
 - **Saldo**: el ajuste se calcula **dentro de la RPC** después de insertar y va
   **con fecha del corte**, para que el saldo al corte sea el «saldo deudor total»

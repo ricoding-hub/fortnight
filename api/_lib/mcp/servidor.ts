@@ -10,14 +10,18 @@ import {
   deshacerImportacion,
   entradaConfirmar,
   entradaImportar,
+  entradaListarPropuestas,
   entradaPropuestaId,
   importarEstadoDeCuenta,
+  listarPropuestas,
   salidaConfirmar,
   salidaDeshacer,
   salidaImportar,
+  salidaListarPropuestas,
   salidaPropuesta,
   textoConfirmar,
   textoImportar,
+  textoListarPropuestas,
   verPropuesta,
 } from './herramientas/estadoCuenta.js'
 import { buscarMovimientos, entradaBuscar, entradaListarMsi, listarMsi, salidaBuscar, salidaListarMsi, textoBuscar, textoListarMsi } from './herramientas/lectura.js'
@@ -235,7 +239,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
         {
           title: 'Confirmar propuesta',
           description:
-            'Aplica una propuesta de importar_estado_de_cuenta, todo o nada, después de que el usuario dijo que sí. Lo que ya existía no se duplica. Opciones: excluir renglones, incluir posibles duplicados, ajustar el saldo al corte, conservar el saldo de hoy, activar el estado de cuenta, corregir el ciclo y las cuentas de pagos y transferencias.',
+            'Aplica una propuesta de importar_estado_de_cuenta, todo o nada, después de que el usuario dijo que sí. Lo que ya existía no se duplica. Opciones: excluir renglones, incluir posibles duplicados, ajustar el saldo al corte, conservar el saldo de hoy, activar el estado de cuenta, corregir el ciclo, corregir los MSI que ya tenía con las cifras del banco y las cuentas de pagos y transferencias.',
           inputSchema: entradaConfirmar,
           outputSchema: salidaConfirmar,
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -278,6 +282,18 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (args, ctx) => conSesion(false, (s) => verPropuesta(cliente(s.token), args.propuesta_id), (r) => `Propuesta ${r.estado}.`)(args, ctx),
+      )
+
+      server.registerTool(
+        'listar_propuestas',
+        {
+          title: 'Listar importaciones',
+          description: 'Las importaciones de estados de cuenta más recientes con su estado (pendiente, vencida, aplicada, descartada o deshecha). Úsala para encontrar el propuesta_id que piden ver_propuesta y deshacer_importacion.',
+          inputSchema: entradaListarPropuestas,
+          outputSchema: salidaListarPropuestas,
+          annotations: { readOnlyHint: true, openWorldHint: false },
+        },
+        async (args, ctx) => conSesion(false, (s) => listarPropuestas(cliente(s.token), args), textoListarPropuestas)(args, ctx),
       )
 
       server.registerTool(

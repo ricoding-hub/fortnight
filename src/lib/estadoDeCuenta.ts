@@ -1,5 +1,5 @@
 import { corteEn, proximoVencimiento, venceDelCorte, type CicloTarjeta } from '@/lib/cardCycle'
-import { correccionDelCorte } from '@/dominio/estadoBanco'
+import { correccionDelCorte, esCompensacion, pagoSegunBanco, pideElBanco } from '@/dominio/estadoBanco'
 import { addDays, dayInMonth, fromKey, toKey } from '@/lib/localDate'
 import { calendarioMsi, fechaDeCompra, registradoEl, type CalendarioMsi, type CargoMsi, type MesMsi } from '@/lib/msi'
 import type { Account, Installment, TransactionType } from '@/types'
@@ -54,6 +54,7 @@ export interface MovEdc {
   description?: string | null
   created_at?: string | null
   source?: string | null
+  external_id?: string | null
 }
 
 /** Un plan MSI visto desde su tarjeta: su calendario por fechas y desde cuándo está en el saldo. */
@@ -145,6 +146,8 @@ export interface EstadosTarjeta {
     /** Desde cuándo (exclusivo) un pago cuenta para este estado. */
     pagosDesde: string | null
     pagoDesdeCorte: boolean
+    /** Lo que pide el banco en su estado importado (no se calcula); null si no hay. */
+    pideBanco: number | null
   }
   sinCorte: boolean
   estados: EstadoDeCuenta[]
@@ -350,7 +353,7 @@ export function estadosDeCuenta(i: {
       const corr = correccionDelCorte(i.correcciones, t.id, c)
       const pngiBanco = numONulo(corr?.no_interest_amount)
       const pngi = pngiBanco ?? pngiCalculado
-      const abonos = despues.filter((m) => num(m.amount) < 0)
+      const abonos = despues.filter((m) => num(m.amount) < 0 && !esCompensacion(m))
       const pagado = r2(abonos.reduce((s, m) => s + abonoAplicable(m, c, planes), 0))
       const siguienteCorteDeLaLista = cortes[idx + 1]
       const pagadoAntesDelSiguiente = siguienteCorteDeLaLista
@@ -469,7 +472,7 @@ export function estadosDeCuenta(i: {
  * que `clasificar` en lib/movimiento).
  */
 export function esAbonoATarjeta(m: MovEdc, categoriasDeGasto?: ReadonlySet<string>): boolean {
-  if (num(m.amount) >= 0 || m.type === 'installment') return false
+  if (num(m.amount) >= 0 || m.type === 'installment' || esCompensacion(m)) return false
   if (m.type === 'transfer' || m.type === 'adjustment') return true
   return !m.category_id || !categoriasDeGasto?.has(m.category_id)
 }
@@ -482,7 +485,8 @@ export function esAbonoATarjeta(m: MovEdc, categoriasDeGasto?: ReadonlySet<strin
  * Un pago cuenta para el estado que toca si es posterior a su corte Y a la
  * fecha límite del estado anterior. Lo segundo importa con gracia larga (Plata,
  * 60 días): hay dos estados abiertos a la vez, y el pago del viejo cae después
- * del corte del nuevo. Sin día de corte, cuenta lo pagado después de la fecha
+ * del corte del nuevo. Si hay un estado importado del banco para ese corte, su
+ * fecha límite y su cifra ganan: ésas no son calculadas. Sin día de corte, cuenta lo pagado después de la fecha
  * límite del mes anterior (no «30 días antes», que en febrero se comía el pago
  * del mes pasado).
  */
@@ -491,6 +495,7 @@ export function estadoLigero(
   movs: MovEdc[],
   hoy: string,
   categoriasDeGasto?: ReadonlySet<string>,
+  correcciones: readonly CorreccionEdc[] = [],
 ): EstadosTarjeta {
   const sinCorte = corteEn(t, 2000, 0) == null
   let corte: string | null = null
@@ -525,6 +530,15 @@ export function estadoLigero(
         : toKey(addDays(prox.vence, -28))
     }
   }
+  const banco = pagoSegunBanco(correcciones, t.id, hoy, vence ? { corte, vence } : null)
+  if (banco) {
+    // El mismo estado con otra fecha: lo que cuenta como pago suyo no cambia.
+    const elMismo = corte != null && Math.abs(fromKey(corte).getTime() - fromKey(banco.corte).getTime()) <= 3 * 86_400_000
+    if (!elMismo || pagosDesde == null) pagosDesde = banco.corte
+    corte = banco.corte
+    vence = banco.vence
+    venceEstimado = false
+  }
   const pagoDesdeCorte =
     pagosDesde != null &&
     movs.some(
@@ -533,7 +547,7 @@ export function estadoLigero(
   return {
     accountId: t.id,
     modo: 'ligero',
-    ligero: { corte, vence, venceEstimado, pagosDesde, pagoDesdeCorte },
+    ligero: { corte, vence, venceEstimado, pagosDesde, pagoDesdeCorte, pideBanco: pideElBanco(correcciones, t.id, corte) },
     sinCorte,
     estados: [],
     proximo: null,

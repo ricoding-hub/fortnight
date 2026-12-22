@@ -317,6 +317,7 @@ describe('herramientas de escritura', () => {
       'listar_categorias',
       'listar_cuentas',
       'listar_msi',
+      'listar_propuestas',
       'registrar_movimiento',
       'ver_propuesta',
     ])

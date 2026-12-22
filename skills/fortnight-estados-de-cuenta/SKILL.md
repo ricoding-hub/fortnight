@@ -5,7 +5,7 @@ description: Importa estados de cuenta bancarios mexicanos (PDF o capturas de ta
 
 # Importar estados de cuenta a Fortnight
 
-Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tiene las herramientas `listar_cuentas`, `importar_estado_de_cuenta`, `confirmar_propuesta`, `deshacer_importacion`, `ver_propuesta`, `buscar_movimientos` y `listar_msi`. Si no las ves, pide al usuario que conecte Fortnight en Ajustes → Conectores con permiso «Leer y registrar».
+Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tiene las herramientas `listar_cuentas`, `importar_estado_de_cuenta`, `confirmar_propuesta`, `deshacer_importacion`, `ver_propuesta`, `listar_propuestas`, `buscar_movimientos` y `listar_msi`. Si no las ves, pide al usuario que conecte Fortnight en Ajustes → Conectores con permiso «Leer y registrar».
 
 ## Reglas que no se negocian
 
@@ -25,7 +25,7 @@ Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tien
 5. **Llama `importar_estado_de_cuenta`.**
 6. **Muestra la propuesta** al usuario, corta:
    - nuevos, ya estaban y posibles duplicados (di cuáles);
-   - MSI por crear o ya registrados, con sus avisos;
+   - MSI por crear o ya registrados, con sus avisos. En los ligados di los dos nombres, el del usuario (`nombre`) y el del banco (`en_el_banco`), para que confirme que son la misma compra;
    - el ajuste al corte y el saldo de hoy después;
    - el ciclo sugerido, si la tarjeta tiene otro.
 7. **Pregunta sólo lo que la propuesta pida:**
@@ -33,6 +33,7 @@ Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tien
    - `requiere.cuenta_pagos_sugerida`: de qué cuenta salieron los pagos (opcional);
    - posibles duplicados: ¿son otros movimientos? (`incluir_dudosos`);
    - `ciclo_sugerido`: ¿corregir el día de corte y de pago? (`corregir_ciclo`);
+   - `requiere.corregir_msi_sugerido`: ¿poner a sus planes los números del banco? Muestra cada `correccion` (`corregir_msi`);
    - en tarjeta: ¿activar «Calcular mi estado de cuenta» con las cifras del banco? (`activar_estado_de_cuenta`).
 8. **Con su sí, llama `confirmar_propuesta`.** Reporta lo creado y el saldo nuevo. Si algo no le gusta, `deshacer_importacion` revierte todo.
 
@@ -121,6 +122,7 @@ Si algo no cuadra por más de unos centavos, vuelve a leer el PDF antes de llama
 ## Después
 
 - La propuesta dura 24 horas. `ver_propuesta` la vuelve a mostrar.
+- Para deshacer una importación de otro día, `listar_propuestas` da el id. Van de la más reciente a la más vieja.
 - Un segundo estado del mes siguiente liga los MSI que ya existen y sólo agrega lo nuevo.
 - Si el usuario ya tenía capturas a mano, aparecen como «ya estaban». Las que difieren por centavos salen como posibles duplicados, para que él decida.
 - Lo que sólo está en Fortnight (`solo_en_fortnight`) nunca se borra. Menciónalo por si el usuario quiere revisarlo en la app.
