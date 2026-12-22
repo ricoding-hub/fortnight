@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CicloTarjeta } from './cicloTarjeta'
 import { conciliar, type LineaEstado } from './conciliacion'
-import { cicloSugerido, claveMsi, mensualidadEnCorte, nombrePlan, planearMsi, type PlanEstado, type PlanExistente } from './msiImport'
+import { cicloSugerido, cifrasDelBanco, claveMsi, mensualidadEnCorte, nombrePlan, planearMsi, type PlanEstado, type PlanExistente } from './msiImport'
 
 const CUENTA = '22222222-2222-2222-2222-222222222222'
 const ciclo = (cut: number, due: number | null, grace: number | null = null): CicloTarjeta => ({
@@ -152,7 +152,9 @@ describe('MSI que ya existe en Fortnight', () => {
       ciclo(6, 26),
       '2026-12-06',
     )
-    expect(r.avisos.join(' ')).toMatch(/mensualidad 6 de 12.*sería la 7/)
+    expect(r.avisos.join(' ')).toMatch(/en este corte iría en la 7; el banco cobra la 6/)
+    // Un corte menos: la primera mensualidad se recorre uno.
+    expect(r.correccion).toEqual({ total: 12000, mensual: 1000, meses: 12, inicio: '2026-06-05', billing_offset: 1 })
   })
 })
 
@@ -160,6 +162,7 @@ describe('nombre del plan y ciclo sugerido', () => {
   it('limpia el ruido del banco', () => {
     expect(nombrePlan('MERCADO PAGO 12M S/INT')).toBe('MERCADO PAGO')
     expect(nombrePlan('PAYPAL *TIENDA A 12 MSI ; TD ***9999')).toBe('PAYPAL *TIENDA')
+    expect(nombrePlan('PAYPAL *TIENDA ; Tarjeta Digital')).toBe('PAYPAL *TIENDA')
   })
 
   it('reproduce la fecha límite real: con día de pago o, si no alcanza, con días de gracia', () => {
@@ -167,5 +170,98 @@ describe('nombre del plan y ciclo sugerido', () => {
     expect(cicloSugerido('2026-11-18', '2026-12-10')).toEqual({ cut_day: 18, payment_due_day: 10, payment_grace_days: null })
     // Corte el 2 y límite 34 días después: con «día 5» caería el 5 de diciembre, no el 5 de enero.
     expect(cicloSugerido('2026-12-02', '2027-01-05')).toEqual({ cut_day: 2, payment_due_day: null, payment_grace_days: 34 })
+  })
+})
+
+describe('planes capturados a mano con otro nombre, fecha o monto', () => {
+  const manual = (o: Partial<PlanExistente> & Pick<PlanExistente, 'id' | 'name'>): PlanExistente => ({
+    total_amount: 4800,
+    monthly_amount: 400,
+    months_total: 12,
+    start_date: '2026-06-24',
+    billing_offset: 0,
+    clave: null,
+    tiene_cargo: false,
+    ...o,
+  })
+  const delBanco: PlanEstado = { descripcion: 'MERCADO PAGO 12M S/INT', fecha_compra: '2026-06-05', monto_original: 4800.36, meses: 12, mensualidad: 400.03, mensualidad_actual: 7, saldo_tras_corte: 2000.15 }
+
+  it('mismo total y meses, fecha capturada 19 días después: es el mismo plan', () => {
+    const [r] = planear([delBanco], [], [manual({ id: 'mio', name: 'MP - Primo' })], ciclo(6, 26), '2026-12-06')
+    expect(r).toMatchObject({ accion: 'ligar', installment_id: 'mio', nombre: 'MP - Primo' })
+    expect(r.cargo).toBeUndefined()
+    // Con su fecha iría en la 6; el banco va en la 7.
+    expect(r.correccion).toMatchObject({ inicio: '2026-06-05', meses: 12, billing_offset: 0 })
+  })
+
+  it('a más de 45 días es otra compra', () => {
+    const [r] = planear([delBanco], [], [manual({ id: 'mio', name: 'MP - Primo', start_date: '2026-08-01' })], ciclo(6, 26), '2026-12-06')
+    expect(r.accion).toBe('crear')
+  })
+
+  it('el banco lista el plan ya bonificado y el usuario capturó lo que pagó: se compara con el renglón', () => {
+    const lineas: LineaEstado[] = [{ fecha: '2026-11-15', descripcion: 'PAYPAL *TIENDA A 12 MSI', monto: 9000, naturaleza: 'compra_msi' }]
+    const plan: PlanEstado = { descripcion: 'PAYPAL *TIENDA', fecha_compra: '2026-11-15', monto_original: 6000, meses: 12, mensualidad: 500, mensualidad_actual: 1, saldo_tras_corte: 3700, linea_compra: 0 }
+    const mio = manual({ id: 'mio', name: 'Regalo primo', total_amount: 9000, monthly_amount: 750, start_date: '2026-11-13' })
+    const [r] = planear([plan], lineas, [mio], ciclo(18, 10), '2026-11-18')
+    expect(r).toMatchObject({ accion: 'ligar', installment_id: 'mio', nombre: 'Regalo primo' })
+    // 500 cobrados + 3700 que faltan; 3700 / 500 = 7.4 → 8 mensualidades más.
+    expect(r.correccion).toEqual({ total: 4200, mensual: 500, meses: 9, inicio: '2026-11-15', billing_offset: 0 })
+    // El plan no tenía cargo: la compra de la lista lo es.
+    expect(r.cargo).toMatchObject({ origen: 'linea', linea: 0, monto: 9000 })
+    // Si ya lo tuviera, la compra contaría dos veces.
+    expect(planear([plan], lineas, [{ ...mio, tiene_cargo: true }], ciclo(18, 10), '2026-11-18')[0].cargo).toBeUndefined()
+  })
+
+  it('la compra estaba capturada como gasto Y como plan: el gasto se vuelve el cargo', () => {
+    const lineas: LineaEstado[] = [{ fecha: '2026-11-22', descripcion: 'HOSPEDAJE', monto: 3000, naturaleza: 'compra_msi' }]
+    const plan: PlanEstado = { descripcion: 'HOSPEDAJE', fecha_compra: '2026-11-21', monto_original: 3000, meses: 3, mensualidad: 1000, mensualidad_actual: 1, saldo_tras_corte: 2000, linea_compra: 0 }
+    const [r] = planear([plan], lineas, [manual({ id: 'mio', name: 'Viaje', total_amount: 3000, monthly_amount: 1000, months_total: 3, start_date: '2026-11-21' })], ciclo(2, null, 34), '2026-12-02', [
+      { id: 'gasto', date: '2026-11-22', amount: 3000, description: 'Hospedaje', type: 'transaction', external_id: null },
+    ])
+    expect(r).toMatchObject({ accion: 'ligar', cargo: { origen: 'fila', fila_id: 'gasto' } })
+  })
+
+  it('dos compras del mismo monto no se mezclan: cada una con la de su fecha', () => {
+    const otra = { ...delBanco, fecha_compra: '2026-07-08', mensualidad_actual: 6, saldo_tras_corte: 2400.18 }
+    const mios = [manual({ id: 'jul', name: 'Julio', start_date: '2026-07-10' }), manual({ id: 'jun', name: 'Junio', start_date: '2026-06-06' })]
+    expect(planear([delBanco, otra], [], mios, ciclo(6, 26), '2026-12-06').map((r) => r.installment_id)).toEqual(['jun', 'jul'])
+    // Con un solo plan capturado, la otra compra se crea.
+    expect(planear([delBanco, otra], [], [mios[0]], ciclo(6, 26), '2026-12-06').map((r) => r.accion)).toEqual(['crear', 'ligar'])
+  })
+
+  it('dos compras idénticas el mismo día tienen llaves distintas', () => {
+    const [a, b] = planear([delBanco, delBanco], [], [], ciclo(6, 26), '2026-12-06')
+    expect(b.clave).toBe(`${a.clave}:1`)
+    expect(planear([delBanco, delBanco], [], [manual({ id: 'uno', name: 'x', clave: a.clave })], ciclo(6, 26), '2026-12-06').map((r) => r.accion)).toEqual(['ligar', 'crear'])
+  })
+
+  it('un plan ya importado de otra compra no se confunde con una nueva parecida', () => {
+    const [r] = planear([{ ...delBanco, fecha_compra: '2026-06-20', mensualidad_actual: 6, saldo_tras_corte: 2400.18 }], [], [manual({ id: 'otro', name: 'MERCADO PAGO', total_amount: 4800.36, monthly_amount: 400.03, start_date: '2026-06-05', clave: 'msi:otra' })], ciclo(6, 26), '2026-12-06')
+    expect(r.accion).toBe('crear')
+  })
+})
+
+describe('cifras del banco', () => {
+  const p = (o: Partial<PlanEstado>): PlanEstado => ({ descripcion: 'X', fecha_compra: '2026-11-15', monto_original: 6000, meses: 12, mensualidad: 500, mensualidad_actual: 1, saldo_tras_corte: 5500, ...o })
+
+  it('sin bonificación, el plan es el que imprime el banco', () => {
+    expect(cifrasDelBanco(p({}))).toEqual({ total: 6000, meses: 12, bonificado: 0, de_mas: 0 })
+    // La última mensualidad absorbe el redondeo.
+    expect(cifrasDelBanco(p({ monto_original: 100, meses: 3, mensualidad: 33.34, mensualidad_actual: 3, saldo_tras_corte: 0 }))).toMatchObject({ total: 100, meses: 3, bonificado: 0 })
+  })
+
+  it('con bonificación al capital, el total es lo cobrado más lo que falta', () => {
+    expect(cifrasDelBanco(p({ saldo_tras_corte: 3700 }))).toEqual({ total: 4200, meses: 9, bonificado: 1800, de_mas: 0 })
+    // Exacto en mensualidades: no agrega una de más.
+    expect(cifrasDelBanco(p({ saldo_tras_corte: 3500 }))).toMatchObject({ total: 4000, meses: 8 })
+    // Liquidado antes de tiempo.
+    expect(cifrasDelBanco(p({ mensualidad_actual: 4, saldo_tras_corte: 0 }))).toMatchObject({ total: 2000, meses: 4 })
+  })
+
+  it('si falta más de lo esperado no se inventa nada: se avisa', () => {
+    expect(cifrasDelBanco(p({ mensualidad_actual: 3 }))).toEqual({ total: 6000, meses: 12, bonificado: 0, de_mas: 1000 })
+    const [r] = planear([p({ mensualidad_actual: 3 })], [], [], ciclo(18, 10), '2026-11-18')
+    expect(r.avisos.join(' ')).toMatch(/revisa mensualidad_actual/)
   })
 })

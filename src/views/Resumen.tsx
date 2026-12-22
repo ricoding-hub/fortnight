@@ -213,13 +213,15 @@ export function Resumen() {
           const e = estados[a.id]
           if (!e) return []
           if (e.modo === 'ligero') {
-            // Modo ligero: sólo la fecha. Se va si ya registraste un pago desde
-            // el corte o si la tarjeta no debe nada.
+            // Modo ligero: sólo la fecha (y la cifra del banco, si importaste su
+            // estado). Se va si ya registraste un pago desde el corte, si la
+            // tarjeta no debe nada o si el banco pide $0.
             const l = e.ligero
             if (!l?.vence || l.pagoDesdeCorte || Number(a.balance) <= 0) return []
+            if (l.pideBanco != null && l.pideBanco <= 0.005) return []
             const days = Math.round((fromKey(l.vence).getTime() - fromKey(hoy).getTime()) / 86_400_000)
             if (days < 0 || days > 5) return []
-            return [{ account: a, days, vencido: false, monto: null as number | null, corregido: false, vence: l.vence as string | null, ligero: true }]
+            return [{ account: a, days, vencido: false, monto: l.pideBanco, corregido: l.pideBanco != null, vence: l.vence as string | null, ligero: true }]
           }
           if (e.sinCorte) {
             // Sin día de corte no se sabe cuánto: sólo se recuerda la fecha.

@@ -147,4 +147,33 @@ select pg_temp.probar('aplicar en una tarjeta sin ajustes posteriores', format('
   "ajuste": {"corte": "2026-11-30", "objetivo": 1050, "mantener_saldo_actual": true}}$j$, :'tarjeta2')));
 select pg_temp.igual('…queda en lo que dice el banco', format('select balance::text from public.accounts where id = %L', :'tarjeta2'), '1050.00');
 
+-- 9. Un plan capturado a mano se liga y se corrige; deshacer lo deja idéntico.
+select pg_temp.como(current_setting('prueba.a'), null);
+insert into public.installments (user_id, account_id, name, total_amount, monthly_amount, months_total, months_paid, start_date, month_status)
+  values (current_setting('prueba.a')::uuid, :'tarjeta', 'Regalo primo', 9000, 750, 12, 10, '2026-11-13', '{"_v": 2, "1": {"s": "paid", "at": "2026-12-01"}}')
+  returning id as plan \gset
+select pg_temp.como(current_setting('prueba.a'), 'cw');
+select to_jsonb(i) - 'updated_at' as plan_antes from public.installments i where id = :'plan' \gset
+insert into public.mcp_propuestas (tipo, account_id, entrada, plan) values ('estado_cuenta', :'tarjeta', '{}', '{}') returning id as prop4 \gset
+select format($j${
+  "msi_ligar": [{"id": "%2$s", "clave": "msi:manual"}],
+  "msi_corregir": [{"id": "%2$s", "total": 4200, "mensual": 500, "meses": 9, "inicio": "2026-11-15", "billing_offset": 0}],
+  "insertar": [{"cuenta": "%1$s", "monto": 9000, "fecha": "2026-11-15", "descripcion": "TIENDA A 12 MSI", "tipo": "installment", "clave": "edc:m1", "msi": "msi:manual"}],
+  "ajuste": {"corte": "2026-12-06", "objetivo": 5000, "mantener_saldo_actual": true}}$j$, :'tarjeta', :'plan') as ops4 \gset
+select pg_temp.probar('corregir un plan de otra tarjeta falla y no deja nada', format('select public.aplicar_propuesta(%L, %L)', :'prop4',
+  jsonb_set(:'ops4'::jsonb, '{msi_corregir,0,id}', to_jsonb(gen_random_uuid()::text))), true);
+select pg_temp.probar('ligar y corregir un plan capturado a mano', format('select public.aplicar_propuesta(%L, %L)', :'prop4', :'ops4'));
+select pg_temp.igual('el plan dice lo del banco y conserva tu nombre', format($q$
+  select concat_ws('/', name, total_amount, monthly_amount, months_total, months_paid, start_date, month_status::text, clave) from public.installments where id = %L$q$, :'plan'),
+  'Regalo primo/4200/500/9/9/2026-11-15/{"_v": 2}/msi:manual');
+select pg_temp.igual('la compra de la lista quedó como su cargo', format($q$select type from public.transactions where external_id = 'edc:m1' and installment_id = %L$q$, :'plan'), 'installment');
+select pg_temp.igual('no se creó otro plan', format($q$select count(*)::text from public.installments where account_id = %L$q$, :'tarjeta'), '1');
+insert into public.mcp_propuestas (tipo, account_id, entrada, plan) values ('estado_cuenta', :'tarjeta', '{}', '{}') returning id as prop5 \gset
+select pg_temp.probar('importar encima el mes siguiente', format('select public.aplicar_propuesta(%L, %L)', :'prop5', '{}'));
+select pg_temp.probar('no se deshace una importación con otra encima', format('select public.deshacer_propuesta(%L)', :'prop4'), true);
+select pg_temp.probar('se deshace primero la más reciente', format('select public.deshacer_propuesta(%L)', :'prop5'));
+select pg_temp.probar('…y luego la anterior', format('select public.deshacer_propuesta(%L)', :'prop4'));
+select pg_temp.igual('tu plan quedó idéntico, con tus marcas', format($q$select (to_jsonb(i) - 'updated_at' = %L::jsonb)::text from public.installments i where id = %L$q$, :'plan_antes', :'plan'), 'true');
+select pg_temp.igual('y tu saldo también', format('select balance::text from public.accounts where id = %L', :'tarjeta'), '20190.00');
+
 reset role;

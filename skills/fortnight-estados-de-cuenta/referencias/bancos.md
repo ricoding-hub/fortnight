@@ -38,6 +38,7 @@ En todos, «+» sube la deuda y «−» la baja (en el PDF puede ser un guion o 
 - Pagos: «BMOVIL.PAGO TDC» → `pago`.
 - **Compras a meses:**
   - la compra sale como «… A 12 MSI», a veces por **otro monto** que el «monto original» de la tabla (el banco lo ajustó con bonificaciones o reversos). Igual es `compra_msi` con `linea_compra`;
+  - si una bonificación se aplicó al plan, `saldo_tras_corte` es menor que original − mensualidades. Manda los números tal como vienen: el servidor ajusta el plan;
   - los reversos («… 1/2», «… 2/2», un +5/−5 de verificación de PayPal) y las «BONIFICACION …» → `abono`.
 - La mensualidad sale como «01 DE 12 …» con fecha de operación igual al corte, aunque la fecha de cargo sea después → `msi_mensualidad`.
 - La última página puede ser un CFDI (comprobante fiscal): ignórala.

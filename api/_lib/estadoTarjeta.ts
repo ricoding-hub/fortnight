@@ -15,6 +15,7 @@
  *
  * Fechas como `YYYY-MM-DD`, calculadas en UTC a propósito (sin hora local).
  */
+import { esCompensacion } from '../../src/dominio/estadoBanco.js'
 
 export interface PlanFila {
   id: string
@@ -34,6 +35,7 @@ export interface MovFila {
   date: string
   type?: string | null
   installment_id?: string | null
+  external_id?: string | null
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -55,7 +57,7 @@ function partes(k: string): [number, number, number] {
   return [y, m - 1, d]
 }
 
-function sumarDias(k: string, n: number): string {
+export function sumarDias(k: string, n: number): string {
   const [y, m, d] = partes(k)
   return new Date(Date.UTC(y, m, d + n)).toISOString().slice(0, 10)
 }
@@ -102,8 +104,9 @@ export function esAbonoLigero(m: {
   type?: string | null
   category_id?: string | null
   kind?: string | null
+  external_id?: string | null
 }): boolean {
-  if (num(m.amount) >= 0 || m.type === 'installment') return false
+  if (num(m.amount) >= 0 || m.type === 'installment' || esCompensacion(m)) return false
   if (m.type === 'transfer' || m.type === 'adjustment') return true
   return !m.category_id || m.kind === undefined || m.kind === null || m.kind === 'income'
 }
@@ -238,7 +241,7 @@ export function faltaDelEstado(i: {
   const despues = i.movs.filter((m) => String(m.date).slice(0, 10) > i.corte)
   const saldoAlCorte = i.saldo - despues.reduce((s, m) => s + num(m.amount), 0)
   const pagado = r2(
-    despues.filter((m) => num(m.amount) < 0).reduce((s, m) => s + abonoAplicable(m, i.corte, i.planes, i.cutDay), 0),
+    despues.filter((m) => num(m.amount) < 0 && !esCompensacion(m)).reduce((s, m) => s + abonoAplicable(m, i.corte, i.planes, i.cutDay), 0),
   )
   const pngi = r2(i.banco ?? Math.max(0, saldoAlCorte - msiNoFacturado(i.planes, i.cargos, i.cutDay, i.corte)))
   return { pngi, pagado, falta: r2(Math.max(0, pngi - pagado)) }

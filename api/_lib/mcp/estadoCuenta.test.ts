@@ -11,6 +11,7 @@ import {
   type EntradaImportar,
   type Operaciones,
   type PlanImportacion,
+  listarPropuestas,
 } from './herramientas/estadoCuenta'
 import { ErrorHerramienta } from './herramientas/escritura'
 
@@ -296,5 +297,72 @@ describe('validaciones y opciones', () => {
     expect(ops.estado).toBeUndefined()
     expect(ops.cuenta).toBeUndefined()
     expect(ops.ajuste).toMatchObject({ objetivo: 900 })
+  })
+})
+
+describe('MSI que el usuario ya tenía capturado a mano', () => {
+  // La compra se pagó en 9000; el banco la bonificó y lista el plan en 6000.
+  const e = entrada({
+    resumen: { fecha_corte: '2026-11-18', fecha_limite: '2026-12-10', saldo_total: 7000 },
+    movimientos: [{ fecha: '2026-11-15', descripcion: 'PAYPAL *TIENDA A 12 MSI', monto: 9000, naturaleza: 'compra_msi' }],
+    msi: [{ descripcion: 'PAYPAL *TIENDA', fecha_compra: '2026-11-15', monto_original: 6000, meses: 12, mensualidad: 500, mensualidad_actual: 1, saldo_tras_corte: 3700, linea_compra: 0 }],
+  })
+  const mio: PlanExistente = { id: 'mio', name: 'Regalo primo', total_amount: 9000, monthly_amount: 750, months_total: 12, start_date: '2026-11-13', clave: null, tiene_cargo: false }
+  const ctx = contexto({ cuenta: tarjeta({ balance: 9000 }), planes: [mio] })
+  const plan = armarPropuesta(e, ctx, 'p1', 'v')
+  const s = plan.resumen!
+
+  it('se liga, no se repite, y la propuesta dice los dos nombres', () => {
+    expect(s.msi[0]).toMatchObject({ accion: 'ligar', nombre: 'Regalo primo', en_el_banco: 'PAYPAL *TIENDA', falta_tras_corte: 3700, correccion: { total: 4200, mensual: 500, meses: 9, inicio: '2026-11-15' } })
+    expect(s.requiere.corregir_msi_sugerido).toBe(true)
+  })
+
+  it('la compra de la lista entra como cargo de TU plan', () => {
+    expect(s.conteo.nuevos).toBe(1)
+    const ops = armarOperaciones(plan, { propuesta_id: 'p1' }, { filasContraparte: [] })
+    expect(ops.msi_crear).toEqual([])
+    expect(ops.msi_ligar).toEqual([{ id: 'mio', clave: plan.msi[0].clave }])
+    expect(ops.insertar).toEqual([expect.objectContaining({ monto: 9000, tipo: 'installment', msi: plan.msi[0].clave })])
+    // Sin pedirlo, tus números no se tocan.
+    expect(ops.msi_corregir).toEqual([])
+  })
+
+  it('con corregir_msi, el plan toma los números del banco', () => {
+    const ops = armarOperaciones(plan, { propuesta_id: 'p1', corregir_msi: true }, { filasContraparte: [] })
+    expect(ops.msi_corregir).toEqual([{ id: 'mio', total: 4200, mensual: 500, meses: 9, inicio: '2026-11-15', billing_offset: 0 }])
+  })
+
+  it('si tu plan ya tenía cargo, la compra no entra otra vez', () => {
+    const p = armarPropuesta(e, { ...ctx, planes: [{ ...mio, tiene_cargo: true }] }, 'p1', 'v')
+    expect(p.resumen!.conteo).toMatchObject({ nuevos: 0, coinciden: 1 })
+    expect(armarOperaciones(p, { propuesta_id: 'p1' }, { filasContraparte: [] }).insertar).toEqual([])
+  })
+
+  it('reimportar después de corregir: 0 nuevos y nada que corregir', () => {
+    const ops = armarOperaciones(plan, { propuesta_id: 'p1', corregir_msi: true }, { filasContraparte: [] })
+    const despues = aplicar(plan, ops, ctx)
+    const c = ops.msi_corregir[0]
+    const corregido = { ...despues.planes[0], total_amount: c.total, monthly_amount: c.mensual, months_total: c.meses, start_date: c.inicio, tiene_cargo: true }
+    const otra = armarPropuesta(e, { ...despues, planes: [corregido] }, 'p2', 'v').resumen!
+    expect(otra.conteo.nuevos).toBe(0)
+    expect(otra.msi[0]).toMatchObject({ accion: 'ligar', correccion: null })
+    expect(otra.saldo.ajuste).toBe(0)
+  })
+})
+
+describe('listar propuestas', () => {
+  it('da el id para deshacer y marca las vencidas', async () => {
+    const filas = [
+      { id: 'a', estado: 'aplicada', creada_en: '2026-12-19', aplicada_en: '2026-12-19', vence_en: '2026-12-20', corte: '2026-12-06', nuevos: 16, accounts: { name: 'Tarjeta' } },
+      { id: 'b', estado: 'pendiente', creada_en: '2026-12-01', aplicada_en: null, vence_en: '2026-12-02', corte: '2026-11-18', nuevos: null, accounts: null },
+    ]
+    const vistos: unknown[] = []
+    const q = { select: () => q, order: () => q, eq: (...a: unknown[]) => (vistos.push(a), q), limit: async () => ({ data: filas, error: null }) }
+    const r = await listarPropuestas({ from: () => q } as never, { cuenta_id: TARJETA }, new Date('2026-12-22'))
+    expect(vistos).toEqual([['account_id', TARJETA]])
+    expect(r.propuestas).toEqual([
+      expect.objectContaining({ propuesta_id: 'a', cuenta: 'Tarjeta', corte: '2026-12-06', estado: 'aplicada', renglones_nuevos: 16 }),
+      expect.objectContaining({ propuesta_id: 'b', cuenta: '', estado: 'vencida', renglones_nuevos: null }),
+    ])
   })
 })

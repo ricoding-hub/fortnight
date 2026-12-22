@@ -43,6 +43,52 @@ export function correccionDelCorte<T extends FilaEstadoBanco>(filas: readonly T[
   return mejor?.f
 }
 
+export interface EstadoImportado extends FilaEstadoBanco {
+  due_date?: string | null
+  no_interest_amount?: number | string | null
+}
+
+/**
+ * El pago que toca según el banco: el estado importado que sigue abierto (ya
+ * cortó y no ha vencido). Su fecha límite gana sobre la calculada con el día
+ * configurado, que puede estar mal o moverse. null si no hay ninguno abierto, o
+ * si la app conoce uno de OTRO corte que vence antes.
+ */
+export function pagoSegunBanco(
+  filas: readonly EstadoImportado[],
+  accountId: string,
+  hoy: string,
+  calculado: { corte: string | null; vence: string } | null,
+): { corte: string; vence: string } | null {
+  let toca: { corte: string; vence: string } | null = null
+  for (const f of filas) {
+    if (f.account_id !== accountId || !f.due_date) continue
+    const corte = String(f.cut_date).slice(0, 10)
+    const vence = String(f.due_date).slice(0, 10)
+    if (corte > hoy || vence < hoy) continue
+    if (!toca || vence < toca.vence) toca = { corte, vence }
+  }
+  if (!toca || !calculado) return toca
+  const mismoCorte = calculado.corte != null && dias(calculado.corte, toca.corte) <= TOLERANCIA_CORTE_DIAS
+  return !mismoCorte && calculado.corte != null && calculado.vence < toca.vence ? null : toca
+}
+
+/** Lo que el banco pide para no generar intereses en ese corte; null si no se sabe. */
+export function pideElBanco(filas: readonly EstadoImportado[], accountId: string, corte: string | null): number | null {
+  const v = corte ? correccionDelCorte(filas, accountId, corte)?.no_interest_amount : null
+  if (v == null || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * ¿Es la compensación que deja una importación para conservar el saldo de hoy?
+ * Es contabilidad, no dinero: si sale negativa no es un pago a la tarjeta.
+ */
+export function esCompensacion(m: { external_id?: string | null }): boolean {
+  return String(m.external_id ?? '').startsWith('edc:compensa:')
+}
+
 /** La ventana de fechas para pedir a la base las filas de un corte. */
 export function ventanaDelCorte(corte: string): { desde: string; hasta: string } {
   const c = fromKey(corte)

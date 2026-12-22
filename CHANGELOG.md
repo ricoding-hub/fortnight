@@ -17,6 +17,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.24.1] — 2026-12-22
+
+Correcciones después de importar los primeros estados reales.
+
+### Added
+- `confirmar_propuesta`: opción `corregir_msi`, que pone a un plan ya registrado
+  el total, los meses y la fecha del banco y conserva el nombre del usuario.
+- `listar_propuestas`: las importaciones recientes con su id, para deshacer una
+  desde otra conversación.
+- La propuesta dice cómo se llama cada MSI en Fortnight y en el banco, y cuánto
+  falta según el banco.
+- Migración 047: `aplicar_propuesta` acepta `msi_corregir`, `deshacer_propuesta`
+  restaura el plan idéntico, diagnóstico v47.
+
+### Fixed
+- Un MSI capturado a mano con otro nombre quedaba repetido si su fecha difería
+  más de 10 días o si el banco ya había restado una bonificación al plan. Ahora
+  se acepta el mismo total a ≤45 días y se compara también contra el renglón de
+  la compra. El emparejamiento es global: gana la pareja más cercana.
+- Un plan con bonificación al capital decía que faltaba más de lo que dice el
+  banco.
+- Un plan ligado que no tenía cargo recibe la compra de la lista como su cargo.
+- Dos compras a meses idénticas del mismo día compartían llave y la segunda no se
+  creaba.
+- El aviso de pago (cron y modo ligero) ignoraba la cifra y la fecha límite del
+  estado importado: avisaba aunque el banco pidiera $0.
+- La compensación que conserva el saldo de hoy, si salía negativa, se contaba como
+  un pago a la tarjeta.
+
+### Changed
+- Las importaciones de una cuenta se deshacen en orden, de la más reciente a la
+  más vieja.
+
+---
+
 ## [1.24.0] — 2026-12-19
 
 Estados de cuenta por MCP: Claude importa movimientos, MSI y las cifras del corte

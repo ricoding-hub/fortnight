@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
-import { esAbonoLigero, faltaDelEstado, pagosDesdeLigero, type MovFila, type PlanFila } from '../_lib/estadoTarjeta.js'
+import { esAbonoLigero, faltaDelEstado, pagosDesdeLigero, sumarDias, type MovFila, type PlanFila } from '../_lib/estadoTarjeta.js'
 import { barrerPendientes } from '../_lib/push.js'
 import { cortaHoy, esDiaDeCobro, preferenciasDe, tipoDeRecurrente, vencenManana, type RecurrenteFila } from '../_lib/recordatorios.js'
-import { correccionDelCorte, ventanaDelCorte } from '../../src/dominio/estadoBanco.js'
+import { pagoSegunBanco, pideElBanco, type EstadoImportado } from '../../src/dominio/estadoBanco.js'
 
 const CRON_SECRET = process.env.CRON_SECRET ?? ''
 const SUPABASE_URL = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? ''
@@ -109,6 +109,17 @@ export async function GET(req: Request): Promise<Response> {
       track_statement?: boolean
     })[]
 
+    // Los estados del banco importados (o corregidos a mano): su fecha límite y
+    // su cifra ganan sobre lo calculado. Sin la migración 038, ninguno.
+    const estadosRes = accounts.length
+      ? await sb
+          .from('card_statements')
+          .select('*')
+          .in('account_id', accounts.map((a) => a.id))
+          .gte('cut_date', sumarDias(hoy, -130))
+      : { data: [], error: null }
+    const estadosBanco = (estadosRes.error ? [] : (estadosRes.data ?? [])) as EstadoImportado[]
+
     for (const account of accounts ?? []) {
       // Día de corte: lo que compres desde mañana va al siguiente estado de cuenta.
       if (pref.tarjetaCorte && cortaHoy(account.cut_day, hoy)) {
@@ -125,7 +136,8 @@ export async function GET(req: Request): Promise<Response> {
       }
       if (!pref.tarjetaPago) continue
 
-      const pago = proximoPago(account, hoy)
+      const calculado = proximoPago(account, hoy)
+      const pago = pagoSegunBanco(estadosBanco, account.id, hoy, calculado) ?? calculado
       if (!pago) continue
       const days = diasEntre(hoy, pago.vence)
       if (days > 1) continue
@@ -141,6 +153,12 @@ export async function GET(req: Request): Promise<Response> {
       // «Hoy vence»). Con la cifra del banco (migración 038), ésa manda. Si
       // algo no se puede leer, se avisa igual: callar por error es peor.
       let falta: number | null = null
+      const banco = pideElBanco(estadosBanco, account.id, pago.corte)
+      // El banco no pide nada (saldo a favor): no hay de qué avisar.
+      if (banco != null && banco <= 0.005) {
+        skipped++
+        continue
+      }
       if (!account.track_statement) {
         // Modo ligero: sólo la fecha. Si ya registró un pago para este estado,
         // no se le molesta (sin estado de cuenta no se sabe si alcanzó). Un
@@ -155,13 +173,14 @@ export async function GET(req: Request): Promise<Response> {
             .lt('amount', 0)
             .neq('type', 'installment')
             .limit(200)
-        let abonosRes = await consulta('amount, type, category_id, categories(kind)')
+        let abonosRes = await consulta('amount, type, category_id, external_id, categories(kind)')
         // Sin la relación embebida (caché de esquema), se cuenta todo como pago.
-        if (abonosRes.error) abonosRes = await consulta('amount, type, category_id')
+        if (abonosRes.error) abonosRes = await consulta('amount, type, category_id, external_id')
         const abonos = (abonosRes.data ?? []) as unknown as {
           amount: number | string
           type: string | null
           category_id: string | null
+          external_id?: string | null
           categories?: { kind: string | null } | null
         }[]
         const pagado = abonos.some((m) =>
@@ -171,17 +190,12 @@ export async function GET(req: Request): Promise<Response> {
           skipped++
           continue
         }
+        // Sin pagos registrados falta todo lo que pide el banco, si se sabe.
+        falta = banco
       } else if (pago.corte && account.cut_day != null) {
         const corte = pago.corte
-        const [movsCompletos, corrRes, planesRes] = await Promise.all([
-          sb.from('transactions').select('amount, date, type, installment_id').eq('account_id', account.id).gt('date', corte),
-          // ±3 días: un estado importado guarda el corte real del banco.
-          sb
-            .from('card_statements')
-            .select('account_id, cut_date, no_interest_amount')
-            .eq('account_id', account.id)
-            .gte('cut_date', ventanaDelCorte(corte).desde)
-            .lte('cut_date', ventanaDelCorte(corte).hasta),
+        const [movsCompletos, planesRes] = await Promise.all([
+          sb.from('transactions').select('amount, date, type, installment_id, external_id').eq('account_id', account.id).gt('date', corte),
           sb.from('installments').select('*').eq('account_id', account.id),
         ])
         // Sin la migración 031 no existe `installment_id`: se piden sólo los
@@ -190,10 +204,6 @@ export async function GET(req: Request): Promise<Response> {
           movsCompletos.error && ['42703', 'PGRST204'].includes(String(movsCompletos.error.code))
             ? await sb.from('transactions').select('amount, date').eq('account_id', account.id).gt('date', corte)
             : movsCompletos
-        const corr = corrRes.error
-          ? undefined
-          : correccionDelCorte((corrRes.data ?? []) as { account_id: string; cut_date: string; no_interest_amount: number | string | null }[], account.id, corte)
-        const banco = corr?.no_interest_amount != null ? Number(corr.no_interest_amount) : null
         if (!movsRes.error && (!planesRes.error || banco != null)) {
           const planes = (planesRes.error ? [] : (planesRes.data ?? [])) as PlanFila[]
           const cargos = new Map<string, string>()

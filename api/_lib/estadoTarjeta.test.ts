@@ -32,6 +32,12 @@ describe('el aviso del cron usa el mismo estado de cuenta que la app', () => {
     expect(faltaDelEstado({ ...base, saldo: 12000, movs: [{ amount: 2000, date: '2026-10-20' }] }).falta).toBe(5000)
   })
 
+  it('la compensación de una importación mueve el saldo, pero no es un pago', () => {
+    const r = faltaDelEstado({ ...base, saldo: 9100, movs: [{ amount: -900, date: '2026-11-03', external_id: 'edc:compensa:x' }] })
+    expect(r).toMatchObject({ pagado: 0, falta: 5000 })
+    expect(esAbonoLigero({ amount: -900, type: 'adjustment', external_id: 'edc:compensa:x' })).toBe(false)
+  })
+
   it('la cifra del banco manda', () => {
     expect(faltaDelEstado({ ...base, saldo: 5000, banco: 5200, movs: [{ amount: -5000, date: '2026-11-04' }] }).falta).toBe(200)
   })

@@ -152,9 +152,20 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.24.1"
+            date="22 dic 2026"
+            current
+            notes={[
+              'Al importar un estado de cuenta, tus compras a meses se reconocen aunque les hayas puesto otro nombre, otra fecha o el monto redondeado. Ya no se repiten',
+              'Si tu plan no dice lo mismo que el banco, puedes corregirlo al importar: el total, los meses y lo que falta. Tu nombre se queda',
+              'Las bonificaciones que el banco aplica a una compra a meses ya se descuentan',
+              'El aviso de pago usa la fecha límite y la cifra de tu estado importado, y no te avisa si el banco pide $0',
+              'Puedes deshacer una importación desde cualquier conversación con Claude',
+            ]}
+          />
+          <VersionRow
             version="1.24.0"
             date="19 dic 2026"
-            current
             notes={[
               'Importa tus estados de cuenta desde Claude: movimientos, compras a meses y las cifras del corte. Claude te muestra qué va a agregar y nada se guarda hasta que dices que sí',
               'Subir el mismo estado otra vez no duplica nada, y lo que ya habías capturado se reconoce en vez de crearse de nuevo',

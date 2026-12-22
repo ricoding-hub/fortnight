@@ -52,6 +52,7 @@ export const MIGRACIONES: Record<string, string> = {
   '044': 'Conexión con Claude (MCP)',
   '045': 'Registrar desde Claude',
   '046': 'Importar estados de cuenta',
+  '047': 'Corregir MSI con el banco',
 }
 
 interface Respuesta {

@@ -168,6 +168,19 @@ describe('modo ligero (lo normal): sin estado de cuenta calculado', () => {
     expect(a.textContent).not.toMatch(/\$/)
   })
 
+  it('con el estado del banco importado dice su cifra, y con $0 no avisa', { timeout: 30_000 }, async () => {
+    const banco = (no_interest_amount: number) => ({
+      ...tablas({ ligero: true }),
+      card_statements: [{ id: 'cs', account_id: 'mp', cut_date: '2026-10-15', due_date: '2026-11-05', no_interest_amount, min_amount: null, origen: 'estado_cuenta' }],
+    })
+    await montar(banco(1250.5))
+    expect(aviso()?.textContent).toMatch(/\$1,250\.50 para no generar intereses/)
+    expect(aviso()?.textContent).not.toMatch(/aprox/)
+    cleanup()
+    await montar(banco(0))
+    expect(aviso()).toBeNull()
+  })
+
   it('si ya registraste un pago desde el corte, el aviso se va', { timeout: 30_000 }, async () => {
     await montar(tablas({ ligero: true, saldo: '9000', movs: [...BASE, mov('p', -1000, '2026-10-20', { type: 'transfer', transfer_id: 'x' })] }))
     expect(aviso()).toBeNull()
