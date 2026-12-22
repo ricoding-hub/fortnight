@@ -133,7 +133,10 @@ try {
 
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('button[aria-label="Tu perfil"]', { timeout: 30_000 })
-    await page.waitForTimeout(1200)
+    // El aviso espera a las tarjetas y sus movimientos: con la máquina cargada
+    // tarda más que una pausa fija. Si nunca sale, la comprobación de abajo falla.
+    await page.getByText('Nu vence en 2 días').first().waitFor({ timeout: 15_000 }).catch(() => {})
+    await page.waitForTimeout(600)
     await page.screenshot({ path: `${SHOTS}/inicio-${t.w}x${t.h}.png` })
 
     const barra = page.getByRole('navigation', { name: 'Navegación principal' })
