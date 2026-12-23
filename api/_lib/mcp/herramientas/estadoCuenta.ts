@@ -23,6 +23,7 @@ import {
   type PlanExistente,
   type ResultadoMsi,
 } from '../../../../src/dominio/msiImport.js'
+import { siNo } from '../esquemas.js'
 import { ErrorHerramienta, esquemaFecha, esquemaMonto, falla, listarCategorias, normal, SOLO_LECTURA } from './escritura.js'
 
 /**
@@ -102,11 +103,11 @@ export const entradaConfirmar = z.object({
   propuesta_id: z.string().uuid(),
   excluir: z.array(z.number().int().min(0)).max(MAX_RENGLONES).optional().describe('Renglones nuevos que el usuario NO quiere importar'),
   incluir_dudosos: z.array(z.number().int().min(0)).max(MAX_RENGLONES).optional().describe('Posibles duplicados que el usuario confirmó que SÍ son nuevos'),
-  ajustar_saldo: z.boolean().optional().describe('Ajustar para que el saldo al corte sea el del banco (por omisión, sí)'),
-  conservar_saldo_actual: z.boolean().optional().describe('Si el usuario fijó su saldo después del corte, conservarlo (por omisión, sí)'),
-  activar_estado_de_cuenta: z.boolean().optional().describe('Tarjeta: activar «Calcular mi estado de cuenta» con las cifras del banco'),
-  corregir_ciclo: z.boolean().optional().describe('Tarjeta: poner el día de corte y de pago que dice el banco'),
-  corregir_msi: z.boolean().optional().describe('Poner a los planes de MSI ya registrados el total, los meses y la fecha que dice el banco (conserva el nombre del usuario)'),
+  ajustar_saldo: siNo.optional().describe('Ajustar para que el saldo al corte sea el del banco (por omisión, sí)'),
+  conservar_saldo_actual: siNo.optional().describe('Si el usuario fijó su saldo después del corte, conservarlo (por omisión, sí)'),
+  activar_estado_de_cuenta: siNo.optional().describe('Tarjeta: activar «Calcular mi estado de cuenta» con las cifras del banco'),
+  corregir_ciclo: siNo.optional().describe('Tarjeta: poner el día de corte y de pago que dice el banco'),
+  corregir_msi: siNo.optional().describe('Poner a los planes de MSI ya registrados el total, los meses y la fecha que dice el banco (conserva el nombre del usuario)'),
   cuenta_pagos: z.string().uuid().optional().describe('Cuenta de donde salieron los pagos a la tarjeta (crea la transferencia completa)'),
   cuenta_transferencias: z.string().uuid().optional().describe('Cuenta propia a la que llegaron las transferencias propias'),
 })

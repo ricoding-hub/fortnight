@@ -25,6 +25,7 @@ import {
   verPropuesta,
 } from './herramientas/estadoCuenta.js'
 import { buscarMovimientos, entradaBuscar, entradaListarMsi, listarMsi, salidaBuscar, salidaListarMsi, textoBuscar, textoListarMsi } from './herramientas/lectura.js'
+import { salidaAbierta } from './esquemas.js'
 import { GUIA_ESTADO_DE_CUENTA } from './guias.js'
 import {
   actualizarSaldo,
@@ -130,7 +131,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           description:
             'Lista las cuentas del usuario en Fortnight: débito con su saldo y tarjetas con lo que se debe, límite, día de corte, día de pago y las próximas fechas de corte y límite de pago. Úsala para responder «¿cuánto tengo?», «¿cuánto debo?» o «¿cuándo pago mi tarjeta?».',
           inputSchema: z.object({}),
-          outputSchema: salidaCuentas,
+          outputSchema: salidaAbierta(salidaCuentas),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (_args, ctx) => {
@@ -147,7 +148,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Listar categorías',
           description: 'Las categorías del usuario (gastos fijos, variables e ingresos), para elegir la de un movimiento.',
           inputSchema: z.object({}),
-          outputSchema: salidaCategorias,
+          outputSchema: salidaAbierta(salidaCategorias),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (_args, ctx) => {
@@ -167,7 +168,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           description:
             'Registra un gasto o un ingreso en una cuenta de Fortnight; el saldo se actualiza solo. En tarjeta, «gasto» es una compra y sube la deuda. No sirve para pagar una tarjeta desde otra cuenta ni para cuentas sincronizadas con el banco.',
           inputSchema: entradaMovimiento,
-          outputSchema: salidaMovimiento,
+          outputSchema: salidaAbierta(salidaMovimiento),
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         },
         async (args, ctx) => {
@@ -189,7 +190,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           description:
             'Pone el saldo real de una cuenta (en tarjeta, lo que se debe) y guarda la diferencia como ajuste, igual que editar el saldo en la app. Úsala cuando el usuario te da el saldo, no un movimiento.',
           inputSchema: entradaSaldo,
-          outputSchema: salidaSaldo,
+          outputSchema: salidaAbierta(salidaSaldo),
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         async (args, ctx) => {
@@ -227,7 +228,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           description:
             'Concilia un estado de cuenta (de un PDF o captura) contra Fortnight y guarda una PROPUESTA: qué renglones son nuevos, cuáles ya estaban, posibles duplicados, MSI y el ajuste del corte. No escribe movimientos. Montos positivos con naturaleza; las mensualidades de MSI van como msi_mensualidad. Sigue el prompt importar-estado-de-cuenta.',
           inputSchema: entradaImportar,
-          outputSchema: salidaImportar,
+          outputSchema: salidaAbierta(salidaImportar),
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         async (args, ctx) =>
@@ -241,7 +242,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           description:
             'Aplica una propuesta de importar_estado_de_cuenta, todo o nada, después de que el usuario dijo que sí. Lo que ya existía no se duplica. Opciones: excluir renglones, incluir posibles duplicados, ajustar el saldo al corte, conservar el saldo de hoy, activar el estado de cuenta, corregir el ciclo, corregir los MSI que ya tenía con las cifras del banco y las cuentas de pagos y transferencias.',
           inputSchema: entradaConfirmar,
-          outputSchema: salidaConfirmar,
+          outputSchema: salidaAbierta(salidaConfirmar),
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         },
         async (args, ctx) => conSesion(true, (s) => confirmarPropuesta(cliente(s.token), args), textoConfirmar)(args, ctx),
@@ -253,7 +254,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Descartar propuesta',
           description: 'Descarta una propuesta pendiente sin escribir nada.',
           inputSchema: entradaPropuestaId,
-          outputSchema: salidaPropuesta,
+          outputSchema: salidaAbierta(salidaPropuesta),
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         async (args, ctx) => conSesion(true, (s) => descartarPropuesta(cliente(s.token), args.propuesta_id), () => 'Propuesta descartada: no se escribió nada.')(args, ctx),
@@ -265,7 +266,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Deshacer importación',
           description: 'Revierte por completo una propuesta ya aplicada: borra lo que creó, regresa lo que ligó y restaura el estado de cuenta y la configuración. Pide confirmación al usuario.',
           inputSchema: entradaPropuestaId,
-          outputSchema: salidaDeshacer,
+          outputSchema: salidaAbierta(salidaDeshacer),
           annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         },
         async (args, ctx) =>
@@ -278,7 +279,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Ver propuesta',
           description: 'El estado y el resumen de una propuesta de importación.',
           inputSchema: entradaPropuestaId,
-          outputSchema: salidaPropuesta,
+          outputSchema: salidaAbierta(salidaPropuesta),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (args, ctx) => conSesion(false, (s) => verPropuesta(cliente(s.token), args.propuesta_id), (r) => `Propuesta ${r.estado}.`)(args, ctx),
@@ -290,7 +291,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Listar importaciones',
           description: 'Las importaciones de estados de cuenta más recientes con su estado (pendiente, vencida, aplicada, descartada o deshecha). Úsala para encontrar el propuesta_id que piden ver_propuesta y deshacer_importacion.',
           inputSchema: entradaListarPropuestas,
-          outputSchema: salidaListarPropuestas,
+          outputSchema: salidaAbierta(salidaListarPropuestas),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (args, ctx) => conSesion(false, (s) => listarPropuestas(cliente(s.token), args), textoListarPropuestas)(args, ctx),
@@ -302,7 +303,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Buscar movimientos',
           description: 'Busca movimientos por cuenta, fechas o texto (máximo 200 por página). Úsala para revisar si un cargo ya está registrado.',
           inputSchema: entradaBuscar,
-          outputSchema: salidaBuscar,
+          outputSchema: salidaAbierta(salidaBuscar),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (args, ctx) => conSesion(false, (s) => buscarMovimientos(cliente(s.token), args), textoBuscar)(args, ctx),
@@ -314,7 +315,7 @@ export function crearServidorMcp(dep: DependenciasServidor = {}) {
           title: 'Listar MSI',
           description: 'Las compras a meses del usuario con su avance (pagadas, restante y fin), opcionalmente de una cuenta.',
           inputSchema: entradaListarMsi,
-          outputSchema: salidaListarMsi,
+          outputSchema: salidaAbierta(salidaListarMsi),
           annotations: { readOnlyHint: true, openWorldHint: false },
         },
         async (args, ctx) => conSesion(false, (s) => listarMsi(cliente(s.token), hoy(), args), textoListarMsi)(args, ctx),

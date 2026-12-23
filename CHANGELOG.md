@@ -17,6 +17,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.24.2] — 2026-12-23
+
+### Fixed
+- Publicar una versión rompía las conversaciones abiertas con Claude. El cliente
+  guarda la definición de cada herramienta al conectarse: rechazaba las respuestas
+  con un campo nuevo, aunque la acción sí se hubiera hecho, y mandaba las opciones
+  nuevas como texto. Ahora las salidas se publican sin prohibir campos de más y las
+  opciones sí/no entienden `"true"` y `"false"`.
+
+---
+
 ## [1.24.1] — 2026-12-22
 
 Correcciones después de importar los primeros estados reales.
