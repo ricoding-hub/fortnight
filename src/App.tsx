@@ -26,6 +26,7 @@ import { MisSuscripciones } from '@/views/Cuentas/MisSuscripciones'
 import { MisMsi } from '@/views/Cuentas/MisMsi'
 import { PrestamosLayout, RedirigePrestamos } from '@/views/PrestamosLayout'
 import { Movimientos } from '@/views/Movimientos'
+import { PorIdentificar } from '@/views/Cuentas/PorIdentificar'
 import { Profile } from '@/views/Profile'
 import { AcercaDe } from '@/views/AcercaDe'
 import { Notificaciones } from '@/views/Notificaciones'
@@ -126,6 +127,7 @@ export default function App() {
               <Route path="mis" element={<MisCuentas />} />
               <Route path="msi" element={<MisMsi />} />
               <Route path="movimientos" element={<Movimientos />} />
+              <Route path="identificar" element={<PorIdentificar />} />
               <Route path="bancos" element={<MisBancos />} />
               <Route path="suscripciones" element={<MisSuscripciones />} />
               <Route path="prestamos" element={<RedirigePrestamos />} />

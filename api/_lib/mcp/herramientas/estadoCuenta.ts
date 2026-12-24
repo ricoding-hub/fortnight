@@ -23,7 +23,9 @@ import {
   type PlanExistente,
   type ResultadoMsi,
 } from '../../../../src/dominio/msiImport.js'
+import { claveComercio, emparejarPropios } from '../../../../src/dominio/comercios.js'
 import { siNo } from '../esquemas.js'
+import { reglasDe } from './identificar.js'
 import { ErrorHerramienta, esquemaFecha, esquemaMonto, falla, listarCategorias, normal, SOLO_LECTURA } from './escritura.js'
 
 /**
@@ -45,14 +47,21 @@ const noNegativo = z.number().min(0).max(MONTO_MAXIMO)
 
 export const entradaImportar = z.object({
   cuenta_id: z.string().uuid().describe('La cuenta de Fortnight del estado (listar_cuentas)'),
+  parcial: siNo
+    .optional()
+    .describe(
+      'true si NO es un estado de cuenta completo: capturas o movimientos sueltos, o un periodo de tarjeta que todavía no corta. No crea el estado de cuenta ni toca el ciclo ni los MSI. fecha_corte es el último día que cubren',
+    ),
   resumen: z
     .object({
       periodo_inicio: esquemaFecha.optional(),
       fecha_corte: esquemaFecha.describe('Fin del periodo. En tarjeta, la fecha de corte que imprime el banco'),
       fecha_limite: esquemaFecha.optional().describe('Fecha límite de pago (tarjeta)'),
-      saldo_total: saldo.describe(
-        'Tarjeta: «saldo deudor total» (lo revolvente más el capital de MSI aún por facturar; negativo si hay saldo a favor). Débito: saldo final',
-      ),
+      saldo_total: saldo
+        .optional()
+        .describe(
+          'Tarjeta: «saldo deudor total» (lo revolvente más el capital de MSI aún por facturar; negativo si hay saldo a favor). Débito: saldo final. Obligatorio salvo con parcial: si la captura no lo dice, se conserva el de Fortnight',
+        ),
       saldo_anterior: saldo.optional(),
       pago_sin_intereses: noNegativo.optional().describe('Como lo imprime el banco (con su piso de 0)'),
       pago_minimo: noNegativo.optional(),
@@ -110,6 +119,12 @@ export const entradaConfirmar = z.object({
   corregir_msi: siNo.optional().describe('Poner a los planes de MSI ya registrados el total, los meses y la fecha que dice el banco (conserva el nombre del usuario)'),
   cuenta_pagos: z.string().uuid().optional().describe('Cuenta de donde salieron los pagos a la tarjeta (crea la transferencia completa)'),
   cuenta_transferencias: z.string().uuid().optional().describe('Cuenta propia a la que llegaron las transferencias propias'),
+  transferencias_sin_destino: siNo
+    .optional()
+    .describe('Registrar sólo esta mitad de las transferencias propias: no cuentan como gasto y no se toca la otra cuenta. Úsala si el usuario ya tiene al día el saldo de la otra'),
+  unir_entre_cuentas: siNo
+    .optional()
+    .describe('Unir los renglones de entre_cuentas con el movimiento que ya está en la otra cuenta (por omisión, sí; los dudosos nunca)'),
 })
 export type EntradaConfirmar = z.infer<typeof entradaConfirmar>
 
@@ -133,6 +148,12 @@ export const salidaImportar = z.object({
   }),
   nuevos: z.array(z.number()).describe('Índices de los renglones que se crearían'),
   coinciden: z.array(z.number()).describe('Índices que ya estaban en Fortnight (no se crean)'),
+  entre_cuentas: z
+    .array(z.object({ i: z.number(), cuenta: z.string(), fecha: z.string(), monto: z.number(), descripcion: z.string().nullable(), dudoso: z.boolean() }))
+    .describe('Renglones nuevos que son la otra mitad de algo que ya está en otra cuenta del usuario: al confirmar se unen y no cuentan como gasto'),
+  categorias: z
+    .object({ por_regla: z.number(), sin_categoria: z.number() })
+    .describe('Gastos nuevos con la categoría que el usuario ya eligió para ese comercio, y los que quedarían por identificar'),
   posibles_duplicados: z.array(renglonCorto.extend({ parecido_a: z.object({ fecha: z.string(), descripcion: z.string().nullable(), monto: z.number() }) })),
   solo_en_fortnight: z.array(z.object({ fecha: z.string(), descripcion: z.string().nullable(), monto: z.number() })).describe('Del periodo, no vienen en el estado. Nunca se borran'),
   msi: z.array(
@@ -214,6 +235,11 @@ export interface ContextoPropuesta {
   observacion: string | null
   planes: PlanExistente[]
   categorias: { id: string; nombre: string; tipo: 'fijo' | 'variable' | 'ingreso' }[]
+  /** comercio → categoría: lo que el usuario ya eligió (comercio_reglas). */
+  reglas?: ReadonlyMap<string, string>
+  /** Las demás cuentas del usuario y sus movimientos sueltos en la ventana. */
+  otrasCuentas?: { id: string; name: string; type: TipoCuenta }[]
+  sueltos?: (FilaExistente & { account_id: string; category_id: string | null })[]
 }
 
 export interface RenglonPlan {
@@ -227,6 +253,8 @@ export interface RenglonPlan {
   categoria_id: string | null
   fila_id?: string
   reclamar?: boolean
+  /** La otra mitad, que ya está en otra cuenta del usuario. */
+  par?: { fila_id: string; dudoso: boolean }
 }
 
 export interface PlanImportacion {
@@ -247,6 +275,12 @@ const suma = (xs: number[]) => r2(xs.reduce((s, x) => s + x, 0))
 /** Valida lo que el esquema no puede: tipo de cuenta, fechas, índices. */
 export function validarEntrada(e: EntradaImportar, tipo: TipoCuenta, hoy: string): void {
   const corte = e.resumen.fecha_corte
+  if (e.resumen.saldo_total == null && !e.parcial) {
+    throw new ErrorHerramienta('Falta saldo_total. Si no es un estado de cuenta completo, manda parcial: true.')
+  }
+  if (e.parcial && e.msi.length > 0) {
+    throw new ErrorHerramienta('Con parcial: true no se importan compras a meses: llegan con el estado de cuenta. Manda msi vacío.')
+  }
   if (corte > hoy) throw new ErrorHerramienta(`La fecha de corte ${corte} es futura (hoy es ${hoy}).`)
   e.movimientos.forEach((m, i) => {
     if (!naturalezaValida(tipo, m.naturaleza)) {
@@ -274,6 +308,44 @@ function resolverCategoria(texto: string | undefined, sube: boolean, tipo: TipoC
   return c?.id ?? null
 }
 
+/** Naturalezas que son un gasto: llevan categoría y pueden quedar por identificar. */
+const ES_GASTO: ReadonlySet<Naturaleza> = new Set<Naturaleza>(['compra', 'compra_msi', 'cargo', 'interes', 'comision', 'iva'])
+
+/**
+ * Los renglones nuevos cuya otra mitad ya está en otra cuenta del usuario (el
+ * pago que salió de débito y entró a la tarjeta). Marca `par` en cada uno.
+ */
+function paresConOtrasCuentas(renglones: RenglonPlan[], ctx: ContextoPropuesta): SalidaImportar['entre_cuentas'] {
+  const { cuenta, otrasCuentas = [], sueltos = [] } = ctx
+  if (!otrasCuentas.length || !sueltos.length) return []
+  const cuentas = new Map([cuenta, ...otrasCuentas].map((c) => [c.id, c]))
+  const nuevos = renglones.filter((r) => r.estado === 'nuevo' && r.monto != null)
+  const propios = nuevos.map((r) => ({
+    id: `r:${r.i}`,
+    account_id: cuenta.id,
+    amount: r.monto!,
+    date: r.fecha,
+    description: r.descripcion,
+    type: 'transaction',
+    // Una compra o un interés con categoría no es un traspaso.
+    category_id: r.naturaleza === 'pago' || r.naturaleza === 'transferencia_propia' ? null : r.categoria_id,
+    transfer_id: null,
+  }))
+  const salida: SalidaImportar['entre_cuentas'] = []
+  // Pares entre dos cuentas ajenas a este estado no son asunto suyo, pero sí
+  // ocupan su lugar: se calculan todos y se toman los que tocan un renglón.
+  for (const p of emparejarPropios([...propios, ...sueltos], cuentas)) {
+    const lados = [p.salida, p.entrada]
+    const mio = lados.find((m) => m.id.startsWith('r:'))
+    const otro = lados.find((m) => !m.id.startsWith('r:'))
+    if (!mio || !otro) continue
+    const r = nuevos.find((x) => `r:${x.i}` === mio.id)!
+    r.par = { fila_id: otro.id, dudoso: p.dudoso }
+    salida.push({ i: r.i, cuenta: cuentas.get(otro.account_id)?.name ?? '', fecha: otro.date, monto: Math.abs(Number(otro.amount)), descripcion: otro.description, dudoso: p.dudoso })
+  }
+  return salida.sort((a, b) => a.i - b.i)
+}
+
 /** Arma la propuesta (lo que se haría) sin escribir nada. */
 export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propuestaId: string, venceEn: string): PlanImportacion {
   const { cuenta } = ctx
@@ -288,8 +360,13 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
   const conc = conciliar(cuenta.id, cuenta.type, lineas, ctx.existentes)
   const filas = new Map(ctx.existentes.map((f) => [f.id, f]))
 
+  let porRegla = 0
   const renglones: RenglonPlan[] = conc.lineas.map((l) => {
     const m = e.movimientos[l.i]
+    // Lo que el usuario ya eligió para este comercio gana sobre lo que supuso la IA.
+    const deRegla = ES_GASTO.has(m.naturaleza) ? ctx.reglas?.get(claveComercio(m.descripcion)) : undefined
+    const regla = deRegla && ctx.categorias.some((c) => c.id === deRegla && c.tipo !== 'ingreso') ? deRegla : null
+    if (regla && l.estado === 'nuevo') porRegla++
     return {
       i: l.i,
       clave: l.clave,
@@ -298,14 +375,16 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
       fecha: m.fecha,
       descripcion: m.descripcion,
       naturaleza: m.naturaleza,
-      categoria_id: resolverCategoria(m.categoria, (l.monto ?? 0) > 0, cuenta.type, ctx.categorias),
+      categoria_id: regla ?? resolverCategoria(m.categoria, (l.monto ?? 0) > 0, cuenta.type, ctx.categorias),
       ...(l.fila_id ? { fila_id: l.fila_id } : {}),
       ...(l.reclamar ? { reclamar: true } : {}),
     }
   })
 
+  const entreCuentas = paresConOtrasCuentas(renglones, ctx)
+
   // El MSI se calcula con el ciclo REAL del banco (el configurado puede estar mal).
-  const sugerido = cuenta.type === 'credit' && e.resumen.fecha_limite ? cicloSugerido(corte, e.resumen.fecha_limite) : null
+  const sugerido = cuenta.type === 'credit' && !e.parcial && e.resumen.fecha_limite ? cicloSugerido(corte, e.resumen.fecha_limite) : null
   const ciclo: CicloTarjeta | null =
     cuenta.type === 'credit'
       ? {
@@ -344,7 +423,8 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
   const insertado = suma([...nuevos.map((r) => r.monto ?? 0), ...cargosCalculados])
   const balance = r2(cuenta.balance)
   const alCorteHoy = r2(balance - ctx.despuesDelCorte)
-  const objetivo = r2(e.resumen.saldo_total)
+  // Movimientos sueltos sin saldo: explican el que ya hay, no lo mueven.
+  const objetivo = r2(e.resumen.saldo_total ?? alCorteHoy)
   const ajuste = r2(objetivo - (alCorteHoy + insertado))
   const hoyDespues = ctx.observacion ? balance : r2(balance + insertado + ajuste)
 
@@ -357,9 +437,16 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
       avisos.push(`La mensualidad del renglón ${l.i} ya estaba registrada como gasto${f ? ` (${f.date}, ${f.description ?? 'sin descripción'})` : ''}: el MSI contaría doble. Considera borrarla en la app.`)
     }
   }
-  const transferencias = renglones.some((r) => r.naturaleza === 'transferencia_propia' && r.estado === 'nuevo')
-  if (transferencias) avisos.push('Hay transferencias entre cuentas propias: confirma con cuenta_transferencias (la cuenta que recibió el dinero).')
-  const pagos = renglones.some((r) => r.naturaleza === 'pago' && r.estado === 'nuevo')
+  if (e.parcial) avisos.push('Son movimientos sueltos: no se guarda un estado de cuenta ni cambian el ciclo o los MSI. Cuando llegue el estado completo, impórtalo: lo que ya esté no se duplica.')
+  if (e.parcial && e.resumen.saldo_total == null && nuevos.length) avisos.push('Sin saldo del banco se conserva el de Fortnight: los movimientos explican el saldo que ya tenías.')
+  if (e.parcial && e.movimientos.some((m) => m.naturaleza === 'compra_msi')) avisos.push('Las compras a meses entran como compra normal; su plan se crea al importar el estado de cuenta.')
+  if (entreCuentas.length) avisos.push(`${entreCuentas.length} renglón(es) son la otra mitad de algo que ya está en otra cuenta del usuario: se unen para no contarlos como gasto.`)
+  const sinPar = (r: RenglonPlan) => !r.par || r.par.dudoso
+  const transferencias = renglones.some((r) => r.naturaleza === 'transferencia_propia' && r.estado === 'nuevo' && sinPar(r))
+  if (transferencias) {
+    avisos.push('Hay transferencias entre cuentas propias: confirma con cuenta_transferencias (la cuenta que recibió el dinero; su saldo sube) o con transferencias_sin_destino si esa cuenta ya está al día.')
+  }
+  const pagos = renglones.some((r) => r.naturaleza === 'pago' && r.estado === 'nuevo' && sinPar(r))
   if (pagos) avisos.push('Hay pagos que no estaban registrados: si el usuario dice de qué cuenta salieron, confirma con cuenta_pagos para registrar la transferencia completa.')
   const billed = e.msi.filter((p) => p.mensualidad_actual > 0)
   if (e.resumen.cargos_msi != null && e.msi.length > 0) {
@@ -392,7 +479,7 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
   }
 
   const estado =
-    cuenta.type === 'credit'
+    cuenta.type === 'credit' && !e.parcial
       ? {
           cut_date: corte,
           due_date: e.resumen.fecha_limite ?? null,
@@ -422,6 +509,8 @@ export function armarPropuesta(e: EntradaImportar, ctx: ContextoPropuesta, propu
     },
     nuevos: nuevos.map((r) => r.i),
     coinciden: renglones.filter((r) => r.estado === 'coincide' || r.estado === 'ya_importado').map((r) => r.i),
+    entre_cuentas: entreCuentas,
+    categorias: { por_regla: porRegla, sin_categoria: nuevos.filter((r) => ES_GASTO.has(r.naturaleza) && !r.categoria_id && sinPar(r)).length },
     posibles_duplicados: dudosos.slice(0, 60).map((r) => {
       const f = filas.get(r.fila_id!)
       return { ...corto(r), parecido_a: { fecha: f?.date ?? '', descripcion: f?.description ?? null, monto: Number(f?.amount ?? 0) } }
@@ -504,10 +593,12 @@ export function armarOperaciones(plan: PlanImportacion, o: EntradaConfirmar, ctx
   for (const p of plan.msi) if (p.accion !== 'terminado' && p.cargo?.origen === 'linea' && p.cargo.linea != null) planPorLinea.set(p.cargo.linea, p)
 
   const elegidos = plan.renglones.filter((r) => (r.estado === 'nuevo' && !excluir.has(r.i)) || (r.estado === 'posible_duplicado' && dudosos.has(r.i)))
-  const necesitaDestino = elegidos.some((r) => r.naturaleza === 'transferencia_propia')
-  if (necesitaDestino && !ctx.cuentaTransferencias) {
+  // La otra mitad ya está en otra cuenta. Lo dudoso no se une solo.
+  const parDe = (r: RenglonPlan) => (o.unir_entre_cuentas !== false && r.par && !r.par.dudoso ? r.par : null)
+  const necesitaDestino = elegidos.some((r) => r.naturaleza === 'transferencia_propia' && !parDe(r))
+  if (necesitaDestino && !ctx.cuentaTransferencias && !o.transferencias_sin_destino) {
     throw new ErrorHerramienta(
-      'Hay transferencias entre cuentas propias: pregunta al usuario a qué cuenta suya llegó el dinero y confirma con cuenta_transferencias, o exclúyelas con excluir.',
+      'Hay transferencias entre cuentas propias: pregunta al usuario a qué cuenta suya llegó el dinero y confirma con cuenta_transferencias, con transferencias_sin_destino si esa cuenta ya está al día, o exclúyelas con excluir.',
     )
   }
   if (ctx.cuentaTransferencias && (ctx.cuentaTransferencias.id === cuentaId || ctx.cuentaTransferencias.type !== 'debit')) {
@@ -539,6 +630,13 @@ export function armarOperaciones(plan: PlanImportacion, o: EntradaConfirmar, ctx
       ops.insertar.push({ ...base, tipo: 'installment', msi: planDeCompra.clave })
       continue
     }
+    const par = parDe(r)
+    if (par) {
+      ops.insertar.push({ ...base, categoria: '', tipo: 'transfer', transfer: `t${r.i}` })
+      ops.transferir.push({ id: par.fila_id, transfer: `t${r.i}` })
+      usadas.add(par.fila_id)
+      continue
+    }
     const contraparte =
       r.naturaleza === 'transferencia_propia' ? ctx.cuentaTransferencias : r.naturaleza === 'pago' ? (ctx.cuentaPagos ?? null) : null
     if (contraparte) {
@@ -554,6 +652,12 @@ export function armarOperaciones(plan: PlanImportacion, o: EntradaConfirmar, ctx
         const descripcion = r.naturaleza === 'pago' ? `Pago a ${plan.cuenta.nombre}` : `Desde ${plan.cuenta.nombre}`
         ops.insertar.push({ cuenta: contraparte.id, monto: montoPar, fecha: r.fecha, descripcion, tipo: 'transfer', clave: `${r.clave}:par`, transfer, categoria: '' })
       }
+      continue
+    }
+    // Dinero que sólo cambió de cuenta, sin la otra mitad: no es un gasto. En
+    // débito, un pago de tarjeta sin tarjeta conocida contaba como uno.
+    if (r.naturaleza === 'transferencia_propia' || (r.naturaleza === 'pago' && plan.cuenta.tipo === 'debit')) {
+      ops.insertar.push({ ...base, categoria: '', tipo: 'transfer', transfer: `t${r.i}` })
       continue
     }
     ops.insertar.push({ ...base, tipo: 'transaction' })
@@ -662,6 +766,30 @@ async function planesDe(sb: SupabaseClient, cuentaId: string): Promise<PlanExist
   return planes.map((p) => ({ ...p, tiene_cargo: conCargo.has(p.id) }))
 }
 
+async function otrasCuentasDe(sb: SupabaseClient, menos: string): Promise<{ id: string; name: string; type: TipoCuenta }[]> {
+  const r = await sb.from('accounts').select('id, name, type').neq('id', menos)
+  if (r.error) falla('leer las cuentas', r.error)
+  return ((r.data ?? []) as { id: string; name: string; type: TipoCuenta }[]).filter((c) => c.id !== menos)
+}
+
+/** Movimientos de otras cuentas que nadie ha explicado: sin categoría ni pareja. */
+async function sueltosDe(sb: SupabaseClient, cuentas: string[], desde: string, hasta: string) {
+  const r = await sb
+    .from('transactions')
+    .select(`${COLS_FILA}, category_id`)
+    .in('account_id', cuentas)
+    .in('type', ['transaction', 'sync'])
+    .is('category_id', null)
+    .gte('date', desde)
+    .lte('date', hasta)
+    .order('date', { ascending: true })
+    .range(0, 1999)
+  if (r.error) falla('leer los movimientos', r.error)
+  return ((r.data ?? []) as Record<string, unknown>[])
+    .map((f) => ({ ...(f as unknown as FilaExistente & { account_id: string; category_id: string | null }), amount: Number(f.amount), date: String(f.date).slice(0, 10) }))
+    .filter((f) => !f.transfer_id && !f.category_id)
+}
+
 export async function importarEstadoDeCuenta(sb: SupabaseClient, clientId: string | null, hoy: string, e: EntradaImportar): Promise<SalidaImportar> {
   const cuenta = await cuentaParaImportar(sb, e.cuenta_id)
   validarEntrada(e, cuenta.type, hoy)
@@ -670,12 +798,15 @@ export async function importarEstadoDeCuenta(sb: SupabaseClient, clientId: strin
   const desde = toKey(addDays(fromKey(fechas[0]), -5))
   const hasta = toKey(addDays(fromKey(corte), 5))
 
-  const [existentes, posteriores, planes, { categorias }] = await Promise.all([
+  const [existentes, posteriores, planes, { categorias }, reglas, otrasCuentas] = await Promise.all([
     filasEntre(sb, [cuenta.id], desde, hasta),
     filasEntre(sb, [cuenta.id], toKey(addDays(fromKey(corte), 1)), '9999-12-31'),
     cuenta.type === 'credit' ? planesDe(sb, cuenta.id) : Promise.resolve([] as PlanExistente[]),
     listarCategorias(sb),
+    reglasDe(sb),
+    otrasCuentasDe(sb, cuenta.id),
   ])
+  const sueltos = otrasCuentas.length ? await sueltosDe(sb, otrasCuentas.map((c) => c.id), desde, hasta) : []
   const observacion =
     posteriores
       .filter((f) => f.type === 'adjustment' && !f.installment_id && !(f.external_id ?? '').startsWith('edc:'))
@@ -694,7 +825,7 @@ export async function importarEstadoDeCuenta(sb: SupabaseClient, clientId: strin
   }
   const { id, vence_en } = ins.data as { id: string; vence_en: string }
 
-  const plan = armarPropuesta(e, { cuenta, existentes, despuesDelCorte: suma(posteriores.map((f) => f.amount)), observacion, planes, categorias }, id, String(vence_en))
+  const plan = armarPropuesta(e, { cuenta, existentes, despuesDelCorte: suma(posteriores.map((f) => f.amount)), observacion, planes, categorias, reglas, otrasCuentas, sueltos }, id, String(vence_en))
   const up = await sb.from('mcp_propuestas').update({ plan }).eq('id', id)
   if (up.error) falla('guardar la propuesta', up.error)
   return plan.resumen!

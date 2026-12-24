@@ -8,6 +8,8 @@ import { toKey } from '@/lib/calendar'
 import { tieneEsquemaMsi } from '@/lib/esquema'
 
 export interface TransactionFilters {
+  /** Sólo lo que no tiene categoría (sin ajustes ni transferencias). */
+  sinCategoria?: boolean
   accountId?: string
   categoryId?: string
   dateFrom?: string
@@ -34,7 +36,7 @@ const EMPTY: Transaction[] = []
 
 export function useTransactions(filters: TransactionFilters = {}) {
   const { user } = useAuth()
-  const { accountId, categoryId, dateFrom, dateTo } = filters
+  const { accountId, categoryId, sinCategoria, dateFrom, dateTo } = filters
   const [data, setData] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<PostgrestError | null>(null)
@@ -50,6 +52,7 @@ export function useTransactions(filters: TransactionFilters = {}) {
 
     if (accountId) query = query.eq('account_id', accountId)
     if (categoryId) query = query.eq('category_id', categoryId)
+    if (sinCategoria) query = query.is('category_id', null).neq('type', 'adjustment').neq('type', 'transfer')
     if (dateFrom) query = query.gte('date', dateFrom)
     if (dateTo) query = query.lte('date', dateTo)
 
@@ -60,7 +63,7 @@ export function useTransactions(filters: TransactionFilters = {}) {
       setData((rows ?? []) as Transaction[])
     }
     setLoading(false)
-  }, [user, accountId, categoryId, dateFrom, dateTo])
+  }, [user, accountId, categoryId, sinCategoria, dateFrom, dateTo])
 
   useEffect(() => {
     if (!user) return

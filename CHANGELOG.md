@@ -17,6 +17,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.25.0] — 2026-12-24
+
+Saber en qué se va el dinero, fase 1: identificar.
+
+### Added
+- **Por identificar** (`/cuentas/identificar`): los movimientos sin categoría
+  agrupados por comercio. Aceptar la sugerencia la aplica a todos sus cargos y la
+  recuerda para los que lleguen. Todo se puede deshacer.
+- **Entre tus cuentas**: el pago que salió de débito y entró a la tarjeta se une y
+  deja de contar como gasto. Los saldos no cambian.
+- **Categorías propias**: crear, renombrar, color, ícono y de cuál es parte.
+  Sugeridas: Restaurantes, Viajes, Compras, Intereses y comisiones.
+- Movimientos: búsqueda por comercio, monto o cuenta, y filtro «Sin categoría».
+- MCP: `listar_por_identificar` y `clasificar_movimientos`. Importar movimientos
+  sueltos con `parcial: true`, sin inventar un estado de cuenta.
+- Migración 048: `categories.padre_id`, `comercio_reglas`, `unir_transferencia` y
+  `separar_transferencia`, diagnóstico v48.
+
+### Changed
+- Al importar, la categoría que el usuario ya eligió para un comercio gana sobre
+  la que supone la IA.
+- El presupuesto suma una categoría a la de la que es parte, si no tiene su propia
+  partida.
+- Una transferencia que no es el pago de una tarjeta dice «Entre tus cuentas».
+
+### Fixed
+- Un pago de tarjeta importado desde el estado de débito contaba como gasto si no
+  se indicaba la tarjeta. Con dos tarjetas pagadas sólo se podía indicar una.
+
+---
+
 ## [1.24.2] — 2026-12-23
 
 ### Fixed
