@@ -58,7 +58,7 @@ export function usePorIdentificar() {
   const [reglas, setReglas] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
-  const [canal] = useState(() => crypto.randomUUID())
+  const [channelKey] = useState(() => crypto.randomUUID())
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cargar = useCallback(async () => {
@@ -97,7 +97,7 @@ export function usePorIdentificar() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void cargar()
     const c = supabase
-      .channel(`por-identificar:${canal}`)
+      .channel(`por-identificar:${channelKey}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${user.id}` }, () => {
         // Aplicar a 17 movimientos manda 17 avisos: con uno al final basta.
         if (espera.current) clearTimeout(espera.current)
@@ -108,7 +108,7 @@ export function usePorIdentificar() {
       if (espera.current) clearTimeout(espera.current)
       void supabase.removeChannel(c)
     }
-  }, [user, canal, cargar])
+  }, [user, channelKey, cargar])
 
   const cuentas = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
   const pares = useMemo(() => emparejarPropios(movs, cuentas), [movs, cuentas])
