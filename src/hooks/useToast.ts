@@ -10,6 +10,8 @@ export interface Toast {
   title: string
   message?: string
   duration?: number // ms
+  /** Una acción junto al aviso, p. ej. «Deshacer». */
+  action?: { label: string; onClick: () => void }
 }
 
 interface ToastStore {
@@ -55,6 +57,9 @@ export function useToast() {
       addToast({ type: 'warning', title, message, duration }),
     info: (title: string, message?: string, duration?: number) =>
       addToast({ type: 'info', title, message, duration }),
+    /** Algo que se puede revertir: el aviso dura más y trae «Deshacer». */
+    deshacer: (title: string, message: string | undefined, onClick: () => void) =>
+      addToast({ type: 'success', title, message, duration: 7000, action: { label: 'Deshacer', onClick } }),
     /**
      * Un guardado que falló: dice la causa en español con su código (red,
      * sesión, migración que falta, regla de la base…) en vez de un genérico, y

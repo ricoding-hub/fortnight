@@ -60,12 +60,25 @@ function ToastItem({ toast }: { toast: Toast }) {
         <IconComponent size={20} stroke={2} />
       </div>
 
-      <div className="flex flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <p className="text-sm font-semibold text-text">{toast.title}</p>
         {toast.message && (
           <p className="text-xs text-text-secondary">{toast.message}</p>
         )}
       </div>
+
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action!.onClick()
+            handleClose()
+          }}
+          className="min-h-[36px] shrink-0 rounded-lg px-2 text-[13px] font-bold text-primary-deep transition-colors hover:bg-primary/8"
+        >
+          {toast.action.label}
+        </button>
+      )}
 
       <button
         type="button"

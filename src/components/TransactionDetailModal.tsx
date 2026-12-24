@@ -5,6 +5,7 @@ import { es } from 'date-fns/locale'
 import {
   IconAdjustmentsHorizontal,
   IconArrowsLeftRight,
+  IconArrowsSplit2,
   IconBuildingBank,
   IconCalendar,
   IconCalendarEvent,
@@ -22,7 +23,8 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { useToast } from '@/hooks/useToast'
 import { categoryIcon, categoryColor } from '@/lib/categories'
 import { formatMXN } from '@/lib/format'
-import { clasificar, efectoEnPatrimonio, ETIQUETA_CLASE } from '@/lib/movimiento'
+import { clasificar, efectoEnPatrimonio, ETIQUETA_CLASE, tituloDePago } from '@/lib/movimiento'
+import { separarTransferencia } from '@/hooks/usePorIdentificar'
 import { useUiStore } from '@/store/uiStore'
 import type { Account, Category, Transaction } from '@/types'
 
@@ -110,14 +112,14 @@ export function TransactionDetailModal({
   const heading = isAdjustment
     ? 'Ajuste de saldo'
     : esPago
-      ? 'Pago de tarjeta'
+      ? tituloDePago(clase, transaction.description)
       : clase === 'reembolso'
         ? `Reembolso · ${category?.name ?? 'sin categoría'}`
         : (category?.name ?? 'Sin categoría')
 
   // Lo que pasa al borrarlo, dicho antes: el trigger revierte el saldo.
   const consecuencia = transaction.transfer_id
-    ? 'Se borra el pago completo: la tarjeta vuelve a deber ese monto y la cuenta de la que salió lo recupera.'
+    ? 'Se borra completo, en las dos cuentas, y sus saldos vuelven a como estaban sin él.'
     : account
       ? `El saldo de ${account.name} ${
           transaction.amount > 0 ? 'baja' : 'sube'
@@ -131,6 +133,16 @@ export function TransactionDetailModal({
       onClose()
     } catch (err) {
       toast.fallo('No se eliminó el movimiento', err)
+    }
+  }
+
+  async function handleSeparar() {
+    try {
+      await separarTransferencia(transaction.transfer_id!)
+      toast.success('Listo', 'Vuelve a contar como un movimiento normal. Los saldos no cambian')
+      onClose()
+    } catch (err) {
+      toast.fallo('No se pudo separar', err)
     }
   }
 
@@ -250,6 +262,16 @@ export function TransactionDetailModal({
             className="mt-4 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-primary-soft/40 text-sm font-semibold text-primary-deep transition-colors hover:bg-primary-soft/70"
           >
             <IconCalendarEvent size={16} /> Fue a meses: convertir
+          </button>
+        )}
+
+        {transaction.transfer_id && (
+          <button
+            type="button"
+            onClick={() => void handleSeparar()}
+            className="mt-4 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-bg-elevated text-sm font-semibold text-text transition-colors hover:bg-bg-secondary"
+          >
+            <IconArrowsSplit2 size={16} /> No fue entre mis cuentas
           </button>
         )}
 
