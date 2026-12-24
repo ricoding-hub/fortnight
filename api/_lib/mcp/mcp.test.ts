@@ -310,6 +310,7 @@ describe('herramientas de escritura', () => {
     expect(Object.keys(por).sort()).toEqual([
       'actualizar_saldo',
       'buscar_movimientos',
+      'clasificar_movimientos',
       'confirmar_propuesta',
       'descartar_propuesta',
       'deshacer_importacion',
@@ -317,12 +318,15 @@ describe('herramientas de escritura', () => {
       'listar_categorias',
       'listar_cuentas',
       'listar_msi',
+      'listar_por_identificar',
       'listar_propuestas',
       'registrar_movimiento',
       'ver_propuesta',
     ])
     expect(por.importar_estado_de_cuenta.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false })
     expect(por.deshacer_importacion.annotations).toMatchObject({ destructiveHint: true })
+    expect(por.listar_por_identificar.annotations).toMatchObject({ readOnlyHint: true })
+    expect(por.clasificar_movimientos.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false })
     expect(por.buscar_movimientos.annotations).toMatchObject({ readOnlyHint: true })
     expect(por.listar_msi.annotations).toMatchObject({ readOnlyHint: true })
     expect(por.registrar_movimiento.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })

@@ -27,7 +27,9 @@ export const useToastStore = create<ToastStore>((set) => ({
   addToast: (toast) => {
     const id = `toast-${++toastId}`
     set((state) => ({
-      toasts: [...state.toasts, { ...toast, id }],
+      // Un solo «Deshacer» a la vez, el de lo último que hiciste: resolviendo una
+      // lista rápido se apilaban hasta tapar la pantalla.
+      toasts: [...(toast.action ? state.toasts.filter((t) => !t.action) : state.toasts), { ...toast, id }],
     }))
 
     const duration = toast.duration ?? 4000

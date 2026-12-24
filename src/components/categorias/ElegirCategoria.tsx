@@ -31,7 +31,7 @@ export function ElegirCategoria({ titulo, detalle, categorias, sentido, sugerida
 
   return (
     <Modal open title={titulo} onClose={onClose}>
-      <p className="-mt-1 mb-3 text-[13px] text-text-secondary">{detalle}</p>
+      <p className="mb-3 text-[13px] text-text-secondary">{detalle}</p>
       <div className="grid grid-cols-3 gap-2">
         {lista.map((c) => {
           const color = categoryColor(c)

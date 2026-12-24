@@ -390,7 +390,7 @@ function FilaPar({
         <span className="flex items-center gap-1 text-[13px] font-semibold text-text">
           <span className="truncate">{de}</span>
           <IconArrowRight size={13} className="shrink-0 text-text-secondary" aria-label="a" />
-          <span className="truncate">{a}</span>
+          <span className="max-w-[45%] shrink-0 truncate">{a}</span>
         </span>
         <span className="block text-xs text-text-secondary">
           {formatMXN(Math.abs(Number(par.salida.amount)))} · {fecha}

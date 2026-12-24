@@ -1,11 +1,11 @@
 ---
 name: fortnight-estados-de-cuenta
-description: Importa estados de cuenta bancarios mexicanos (PDF o capturas de tarjetas de crédito y cuentas de débito, como Santander, BBVA, Plata, Nu, Klar o Mercado Pago) a Fortnight por su conector MCP. Carga movimientos, compras a meses (MSI) y las cifras del corte sin duplicar lo que ya existe. Úsala cuando el usuario comparta un estado de cuenta o pida importarlo, conciliarlo o «subirlo» a Fortnight.
+description: Importa estados de cuenta bancarios mexicanos y movimientos sueltos (PDF o capturas de tarjetas de crédito y cuentas de débito, como Santander, BBVA, Plata, Nu, Klar o Mercado Pago) a Fortnight por su conector MCP. Carga movimientos, compras a meses (MSI) y las cifras del corte sin duplicar lo que ya existe. Úsala cuando el usuario comparta un estado de cuenta o pida importarlo, conciliarlo o «subirlo» a Fortnight, y cuando quiera saber en qué se fueron sus gastos o ponerles categoría.
 ---
 
 # Importar estados de cuenta a Fortnight
 
-Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tiene las herramientas `listar_cuentas`, `importar_estado_de_cuenta`, `confirmar_propuesta`, `deshacer_importacion`, `ver_propuesta`, `listar_propuestas`, `buscar_movimientos` y `listar_msi`. Si no las ves, pide al usuario que conecte Fortnight en Ajustes → Conectores con permiso «Leer y registrar».
+Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tiene las herramientas `listar_cuentas`, `importar_estado_de_cuenta`, `confirmar_propuesta`, `deshacer_importacion`, `ver_propuesta`, `listar_propuestas`, `buscar_movimientos`, `listar_msi`, `listar_por_identificar` y `clasificar_movimientos`. Si no las ves, pide al usuario que conecte Fortnight en Ajustes → Conectores con permiso «Leer y registrar».
 
 ## Reglas que no se negocian
 
@@ -27,15 +27,36 @@ Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tien
    - nuevos, ya estaban y posibles duplicados (di cuáles);
    - MSI por crear o ya registrados, con sus avisos. En los ligados di los dos nombres, el del usuario (`nombre`) y el del banco (`en_el_banco`), para que confirme que son la misma compra;
    - el ajuste al corte y el saldo de hoy después;
+   - `entre_cuentas`: renglones que son la otra mitad de algo que ya está en otra cuenta suya. Al confirmar se unen y dejan de contar como gasto. Los `dudoso` no se unen solos;
    - el ciclo sugerido, si la tarjeta tiene otro.
 7. **Pregunta sólo lo que la propuesta pida:**
-   - `requiere.cuenta_transferencias`: a qué cuenta suya llegaron las transferencias propias;
+   - `requiere.cuenta_transferencias`: a qué cuenta suya llegaron las transferencias propias. `cuenta_transferencias` le SUMA ese dinero; si esa cuenta ya tiene su saldo al día, usa `transferencias_sin_destino`;
    - `requiere.cuenta_pagos_sugerida`: de qué cuenta salieron los pagos (opcional);
    - posibles duplicados: ¿son otros movimientos? (`incluir_dudosos`);
    - `ciclo_sugerido`: ¿corregir el día de corte y de pago? (`corregir_ciclo`);
    - `requiere.corregir_msi_sugerido`: ¿poner a sus planes los números del banco? Muestra cada `correccion` (`corregir_msi`);
    - en tarjeta: ¿activar «Calcular mi estado de cuenta» con las cifras del banco? (`activar_estado_de_cuenta`).
 8. **Con su sí, llama `confirmar_propuesta`.** Reporta lo creado y el saldo nuevo. Si algo no le gusta, `deshacer_importacion` revierte todo.
+
+## Capturas o movimientos sueltos
+
+Si no es un estado de cuenta completo (capturas de la app del banco, o una tarjeta que todavía no corta), manda `"parcial": true`:
+
+- `fecha_corte`: el último día que cubren. `periodo_inicio`: el primero.
+- `saldo_total`: sólo si la captura lo muestra. Sin él se conserva el saldo de Fortnight.
+- `msi`: vacío. Las compras a meses se crean con el estado de cuenta.
+- No mandes `fecha_limite` ni pagos mínimos.
+
+No se guarda un estado de cuenta ni cambia el ciclo. Cuando llegue el estado completo, impórtalo normal: lo que ya entró no se duplica.
+
+## Identificar gastos
+
+Para «¿en qué se fueron mis gastos?», o al terminar una importación con `categorias.sin_categoria` mayor que 0:
+
+1. `listar_por_identificar` devuelve los comercios sin categoría, de mayor a menor, con una sugerencia, y los pares entre cuentas propias.
+2. Muestra una tabla corta: comercio, cuántos, total y la categoría que propones. Lo que no reconozcas, pregúntalo; no adivines.
+3. Con su sí, `clasificar_movimientos`. Usa `recordar: true` si acepta que ese comercio siempre lleve esa categoría, y `crear_categorias: true` sólo si aceptó crear la que falta.
+4. Un depósito puede ser sueldo, un préstamo que le pagaron o un reembolso: pregunta siempre.
 
 ## Esquema de `importar_estado_de_cuenta`
 
@@ -73,7 +94,7 @@ Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tien
   - **tarjeta**: el «saldo deudor total» (lo revolvente más el MSI por facturar), negativo si hay saldo a favor;
   - **débito**: el saldo final.
 - `fecha`: la fecha de operación. `fecha_cargo` es opcional y ayuda a conciliar.
-- `categoria` es opcional: el nombre de una categoría de `listar_categorias`.
+- `categoria` es opcional: el nombre de una categoría de `listar_categorias`. Si el usuario ya eligió una para ese comercio, la suya gana.
 - Máximo 500 renglones por llamada. Si un estado de débito trae más, divídelo por fechas y confirma las primeras partes con `ajustar_saldo: false`; sólo la última ajusta.
 
 ## Naturalezas

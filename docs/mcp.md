@@ -17,6 +17,7 @@ permite, registre información en su cuenta.
 |---|---|---|
 | 0 | OAuth, consentimiento, `mcp_conexiones`, `listar_cuentas` | 1.22.0 |
 | 0.5 | Escritura: `registrar_movimiento`, `actualizar_saldo`, `listar_categorias`; permiso en la base (045) | 1.23.0 |
+| 1b | Identificar gastos: `listar_por_identificar`, `clasificar_movimientos`, importar movimientos sueltos, unir entre cuentas (048) | 1.25.0 |
 | 1a | Estados de cuenta: importar (propuesta → confirmación → deshacer), MSI desde el estado, `buscar_movimientos`, `listar_msi`, idempotencia en `registrar_movimiento` (046) | 1.24.0 |
 | 1b | Resto de lectura y capturas de pantalla | — |
 | 2 | Captura automática | — |
@@ -109,6 +110,8 @@ lectura, vuelve a conectar y elige Leer y registrar».
 | `deshacer_importacion` | Revierte todo lo que aplicó una propuesta (RPC `deshacer_propuesta`) | escritura |
 | `ver_propuesta` | Estado y resumen de una propuesta | lectura |
 | `listar_propuestas` | Importaciones recientes con su id y estado | lectura |
+| `listar_por_identificar` | Movimientos sin categoría por comercio, con sugerencia, y pares entre cuentas propias | lectura |
+| `clasificar_movimientos` | Pone categoría, recuerda comercios y une pares. No cambia montos ni saldos | escritura |
 | `buscar_movimientos` | Movimientos por cuenta, fechas o texto, paginados (≤ 200) | lectura |
 | `listar_msi` | Compras a meses con su avance | lectura |
 
@@ -206,6 +209,27 @@ Cómo se evita duplicar:
 
 Privacidad: las pruebas usan estados **sintéticos** con la forma de cada banco;
 ningún estado real se guarda en el repo.
+
+## Identificar gastos (v1.25)
+
+La lógica vive en `src/dominio/comercios.ts` y la comparten la bandeja
+«Por identificar» de la PWA y el servidor:
+
+- `claveComercio` reconoce el comercio detrás de la descripción del banco (quita
+  pasarelas y sucursales, y junta las formas de una misma marca).
+- `sugerirCategoria` propone, en este orden: la regla del usuario
+  (`comercio_reglas`), lo que más le ha puesto a ese comercio y un diccionario.
+  Si no existe una categoría que le quede, dice cuál crear en vez de adivinar.
+- `emparejarPropios` encuentra el mismo dinero visto desde dos cuentas. Lo dudoso
+  se marca y nunca se une solo.
+
+**Al importar** sólo se aplican solas las reglas del usuario; el diccionario se
+queda como sugerencia. Un pago de tarjeta en un estado de débito se une con su
+otra mitad si ya está en la tarjeta y, si no, entra como transferencia: antes
+contaba como gasto.
+
+**`parcial: true`** importa movimientos sueltos sin crear un `card_statements`,
+sin ciclo y sin MSI. Sin saldo del banco se conserva el de Fortnight.
 
 ## Decisión: `aud` y el hook (diferencia con la spec)
 
