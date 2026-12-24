@@ -393,6 +393,28 @@ describe('herramientas de escritura', () => {
     expect(r.content[0].text).toMatch(/sólo lectura/)
   })
 
+  it('una conversación con la definición vieja sigue sirviendo después de publicar una versión', async () => {
+    const { ep, db } = crear()
+    const t = await tk('c2')
+    const { tools } = (await rpc(ep, 'tools/list', {}, t, 13)).datos.result as { tools: { name: string; inputSchema: unknown; outputSchema?: unknown }[] }
+    // Un campo nuevo en la respuesta no puede hacer que el cliente la rechace.
+    for (const h of tools) {
+      expect(h.outputSchema, h.name).toBeTruthy()
+      expect(JSON.stringify(h.outputSchema), h.name).not.toMatch(/"additionalProperties":false/)
+    }
+    // Lo demás se sigue publicando: tipos, campos y descripciones.
+    const importar = tools.find((h) => h.name === 'importar_estado_de_cuenta')!
+    expect(importar.outputSchema).toMatchObject({ type: 'object', properties: { conteo: { type: 'object', required: expect.arrayContaining(['nuevos']) } } })
+    // Una opción que el cliente no conocía llega como texto.
+    const confirmar = tools.find((h) => h.name === 'confirmar_propuesta')!
+    expect(confirmar.inputSchema).toMatchObject({ properties: { corregir_msi: { type: 'boolean' } } })
+    await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 50, fecha: '2026-12-15' })
+    const r = await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 50, fecha: '2026-12-15', forzar: 'true' })
+    expect(r.isError).toBeFalsy()
+    expect(db.tablas.transactions).toHaveLength(2)
+    expect((await llamar(ep, t, 'registrar_movimiento', { cuenta_id: BBVA, tipo: 'gasto', monto: 60, forzar: 'quizá' })).isError).toBe(true)
+  })
+
   it('el prompt para importar estados de cuenta está publicado', async () => {
     const { ep } = crear()
     const t = await tk('c1')

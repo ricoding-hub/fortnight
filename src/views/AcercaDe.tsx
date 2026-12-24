@@ -152,9 +152,14 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.24.2"
+            date="23 dic 2026"
+            current
+            notes={['Tus conversaciones abiertas con Claude ya no fallan cuando Fortnight se actualiza']}
+          />
+          <VersionRow
             version="1.24.1"
             date="22 dic 2026"
-            current
             notes={[
               'Al importar un estado de cuenta, tus compras a meses se reconocen aunque les hayas puesto otro nombre, otra fecha o el monto redondeado. Ya no se repiten',
               'Si tu plan no dice lo mismo que el banco, puedes corregirlo al importar: el total, los meses y lo que falta. Tu nombre se queda',

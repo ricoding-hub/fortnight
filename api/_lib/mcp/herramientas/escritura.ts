@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { addDays, fromKey, toKey } from '../../../../src/dominio/fechas.js'
+import { siNo } from '../esquemas.js'
 
 /**
  * Herramientas que escriben: registrar_movimiento, actualizar_saldo y la de
@@ -48,7 +49,7 @@ export const entradaMovimiento = z.object({
     .regex(/^[A-Za-z0-9._:-]{6,80}$/, 'De 6 a 80 caracteres: letras, números, punto, guion, dos puntos')
     .optional()
     .describe('Una llave única por movimiento (p. ej. el id del ticket). Si repites la llamada con la misma llave, no se duplica'),
-  forzar: z.boolean().optional().describe('true sólo si el usuario confirmó que NO es un duplicado de un movimiento parecido'),
+  forzar: siNo.optional().describe('true sólo si el usuario confirmó que NO es un duplicado de un movimiento parecido'),
 })
 
 export const entradaSaldo = z.object({

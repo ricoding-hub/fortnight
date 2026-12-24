@@ -245,6 +245,19 @@ por minuto en los logs, y un minuto de función gastado cada vez. Con
 misma respuesta y cierra. Las herramientas no cambian entre despliegues de una
 misma conexión, así que no se pierde nada.
 
+## Decisión: definiciones que envejecen bien
+
+El cliente guarda la definición de cada herramienta al conectarse y una
+conversación abierta no la vuelve a pedir. Por eso (`api/_lib/mcp/esquemas.ts`):
+
+- toda salida se registra con `salidaAbierta(...)`, que publica el esquema sin
+  `additionalProperties: false`. Agregar un campo es compatible; quitar uno o
+  cambiarle el tipo, no;
+- toda opción sí/no de entrada usa `siNo`, porque una opción que el cliente no
+  conoce llega como texto.
+
+Una prueba revisa las dos cosas en `tools/list`.
+
 ## Decisión: metadata servida por la misma función
 
 `vercel.json` reescribe `/.well-known/oauth-protected-resource` y
