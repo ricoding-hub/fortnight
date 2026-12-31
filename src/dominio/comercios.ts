@@ -322,3 +322,9 @@ export function emparejarPropios<M extends MovimientoDominio>(
   }
   return pares
 }
+
+/** El tipo de comercio según el diccionario («Restaurantes», «Viajes»…), exista o no la categoría. */
+export function tipoDeComercio(descripcion: string | null | undefined): string | null {
+  const clave = claveComercio(descripcion)
+  return clave ? (TIPOS.find((t) => t.patron.test(clave))?.categorias[0] ?? null) : null
+}

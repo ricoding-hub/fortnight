@@ -76,8 +76,15 @@ describe('listar_por_identificar', () => {
     ])
     expect(r.entre_cuentas).toEqual([expect.objectContaining({ salida: ID(4), entrada: ID(5), de: 'Débito', a: 'Tarjeta', monto: 1200, dudoso: false })])
   })
-  it('funciona sin la migración 048', async () => {
-    const r = await listarPorIdentificar(base(datos(), { sinTabla: ['comercio_reglas'] }).sb, '2026-12-23', {})
+  it('lo que fue todo de otra persona no es un gasto por identificar', async () => {
+    const enlace = (transaction_id: string, amount: number) => ({ id: 'e', transaction_id, expense_id: null, loan_id: 'l', loan_payment_id: null, settlement_id: null, loans: { name: 'Ana', amount } })
+    const todo = await listarPorIdentificar(base({ ...datos(), movimiento_enlaces: [enlace(ID(3), 900)] } as never).sb, '2026-12-23', {})
+    expect(todo.grupos.map((g) => g.comercio)).toEqual(['Oxxo'])
+    const mitad = await listarPorIdentificar(base({ ...datos(), movimiento_enlaces: [enlace(ID(3), 450)] } as never).sb, '2026-12-23', {})
+    expect(mitad.grupos.map((g) => g.comercio)).toContain('Hotel las flores')
+  })
+  it('funciona sin las migraciones 048 y 049', async () => {
+    const r = await listarPorIdentificar(base(datos(), { sinTabla: ['comercio_reglas', 'movimiento_enlaces'] }).sb, '2026-12-23', {})
     expect(r.grupos).toHaveLength(2)
   })
 })

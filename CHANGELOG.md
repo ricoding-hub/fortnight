@@ -17,6 +17,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.26.0] — 2026-12-30
+
+Saber en qué se va el dinero, fase 2: dividir y prestar desde el movimiento.
+
+### Added
+- **Dividir o prestar** un cargo que ya existe, desde su detalle o desde «Por
+  identificar»: persona o grupo y «Mitad», «Todo» u «Otro monto». No crea otro
+  movimiento ni cambia saldos, y se puede deshacer.
+- **¿Los pagaste por varios?** en «Por identificar»: restaurantes, viajes y Uber
+  desde un monto que se elige ($250 por omisión), y los comercios que ya se
+  dividieron. «Sólo mío» deja de preguntar.
+- Si el gasto ya estaba en Préstamos, ofrece ligarlo en vez de repetirlo.
+- **Alguien me pagó** y **Le pagué**: un depósito o una transferencia abona la
+  deuda entre personas y deja de contar como ingreso o gasto.
+- El detalle de un movimiento dice cuál es tu parte, y el de un gasto dividido
+  lleva al cargo con el que se pagó.
+- Migración 049: `movimiento_enlaces`, privada por usuario. Diagnóstico v49.
+
+### Changed
+- Lo que fue todo de otra persona ya no pide categoría, tampoco en el MCP.
+- El movimiento que crea un gasto compartido lleva su categoría y queda ligado a él.
+
+### Fixed
+- Al elegir a una persona, el lector de pantalla leía la inicial de su avatar.
+
+---
+
 ## [1.25.0] — 2026-12-24
 
 Saber en qué se va el dinero, fase 1: identificar.

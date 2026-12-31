@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import type { AddKind } from '@/components/add/AddSheet'
+import type { Transaction } from '@/types'
 
 export type { AddKind }
 
@@ -48,6 +49,10 @@ interface UiState {
   aMeses: SemillaMeses | null
   abrirAMeses: (s: SemillaMeses) => void
   cerrarAMeses: () => void
+  /** Dividir, prestar o cobrar un movimiento que ya existe (vive en Layout). */
+  repartir: { movimiento: Pick<Transaction, 'id' | 'amount' | 'date' | 'description' | 'category_id'>; sentido: 'salio' | 'entro' } | null
+  abrirRepartir: (r: NonNullable<UiState['repartir']>) => void
+  cerrarRepartir: () => void
   /** Guided tour (driver.js). */
   tourOpen: boolean
   openTour: () => void
@@ -76,6 +81,9 @@ export const useUiStore = create<UiState>((set) => ({
   aMeses: null,
   abrirAMeses: (semilla) => set({ aMeses: semilla }),
   cerrarAMeses: () => set({ aMeses: null }),
+  repartir: null,
+  abrirRepartir: (repartir) => set({ repartir }),
+  cerrarRepartir: () => set({ repartir: null }),
   tourOpen: false,
   openTour: () => set({ tourOpen: true }),
   closeTour: () => set({ tourOpen: false }),

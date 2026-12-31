@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { ligarMovimiento, ligarSiSePuede } from '@/lib/enlaces'
 import { toKey } from '@/lib/calendar'
 import { diaDelPrestamo } from '@/lib/loanFormat'
 import { useAuth } from '@/hooks/useAuth'
@@ -48,6 +49,11 @@ export interface NewExpense {
   /** Category id (reuses the `categories` taxonomy); null = uncategorized. */
   categoryId?: string | null
   date?: string
+  /**
+   * El movimiento con el que ya lo pagaste. Se liga a él y NO se crea otro: la
+   * compra importada y el gasto dividido son el mismo dinero.
+   */
+  movimientoId?: string
 }
 
 export interface NewSettlement {
@@ -59,6 +65,16 @@ export interface NewSettlement {
   note?: string | null
   /** Gasto concreto que se salda. Sin él es una liquidación general. */
   expenseId?: string | null
+  /** El depósito o la transferencia que ya está registrada. No se crea otra. */
+  movimientoId?: string
+}
+
+/** Lo que dejó una liquidación, para poder deshacerla completa. */
+export interface LiquidacionHecha {
+  abonos: string[]
+  /** Préstamos que quedaron pagados con ella. */
+  saldados: string[]
+  liquidacionId: string | null
 }
 
 export interface GroupComputed {
@@ -497,7 +513,7 @@ export function useSplitGroups(legacy: LegacyInputs) {
     await updateGroup(groupId, { image_url: urlData.publicUrl })
   }
 
-  async function addExpense(groupId: string, exp: NewExpense) {
+  async function addExpense(groupId: string, exp: NewExpense): Promise<string> {
     if (!user) throw new Error('Not authenticated')
     // El tipo de la cuenta antes de escribir nada: si no se puede leer, no se
     // guarda un gasto a medias (con el signo de una tarjeta adivinado).
@@ -585,20 +601,40 @@ export function useSplitGroups(legacy: LegacyInputs) {
       throw sErr
     }
 
+    if (exp.movimientoId) {
+      try {
+        await ligarMovimiento(user.id, exp.movimientoId, { expense_id: e.id })
+      } catch (err) {
+        // Sin el enlace, el cargo seguiría contando completo como tuyo: mejor nada.
+        await supabase.from('split_expenses').delete().eq('id', e.id)
+        revertir()
+        throw err
+      }
+      await fetchAll()
+      return e.id
+    }
+
     // Account transaction only when the payer is me — same pattern as loans.
     const payer = members.find((m) => m.id === exp.paidByMemberId)
     if (exp.accountId && payer && memberIsMe(payer, user.id)) {
       // Pagaste tú: el dinero sale (en una tarjeta, SUBE su deuda).
-      await supabase.from('transactions').insert({
-        user_id: user.id,
-        account_id: exp.accountId,
-        amount: montoEnCuenta(cuentaGasto, 'sale', exp.amount),
-        type: 'transaction',
-        description: `Gasto compartido: ${exp.description.trim()}`,
-        date: exp.date ?? toKey(new Date()),
-      })
+      const { data: tx } = await supabase
+        .from('transactions')
+        .insert({
+          user_id: user.id,
+          account_id: exp.accountId,
+          amount: montoEnCuenta(cuentaGasto, 'sale', exp.amount),
+          type: 'transaction',
+          description: `Gasto compartido: ${exp.description.trim()}`,
+          date: exp.date ?? toKey(new Date()),
+          ...(exp.categoryId ? { category_id: exp.categoryId } : {}),
+        })
+        .select('id')
+        .single()
+      if (tx) await ligarSiSePuede(user.id, (tx as { id: string }).id, { expense_id: e.id })
     }
     await fetchAll()
+    return e.id
   }
 
   async function deleteExpense(expenseId: string) {
@@ -663,8 +699,9 @@ export function useSplitGroups(legacy: LegacyInputs) {
    * a split_settlements row. Connected groups skip the waterfall entirely
    * (loans are private to their owner and excluded from shared math).
    */
-  async function addSettlement(groupId: string, s: NewSettlement) {
+  async function addSettlement(groupId: string, s: NewSettlement): Promise<LiquidacionHecha> {
     if (!user) throw new Error('Not authenticated')
+    const hecho: LiquidacionHecha = { abonos: [], saldados: [], liquidacionId: null }
     const cuentaPago = s.accountId ? await tipoDeCuenta(s.accountId) : null
     let gMembers = members.filter((m) => m.group_id === groupId)
     if (!gMembers.some((m) => m.id === s.fromMemberId) || !gMembers.some((m) => m.id === s.toMemberId)) {
@@ -715,15 +752,21 @@ export function useSplitGroups(legacy: LegacyInputs) {
         const remaining = Math.max(0, toCents(Number(loan.amount)) - paid)
         if (remaining <= 0) continue
         const applied = Math.min(leftover, remaining)
-        const { error: pErr } = await supabase.from('loan_payments').insert({
-          loan_id: loan.id,
-          user_id: user.id,
-          amount: fromCents(applied),
-          note: s.note ?? `Liquidación de grupo`,
-        })
+        const { data: abono, error: pErr } = await supabase
+          .from('loan_payments')
+          .insert({
+            loan_id: loan.id,
+            user_id: user.id,
+            amount: fromCents(applied),
+            note: s.note ?? `Liquidación de grupo`,
+          })
+          .select('id')
+          .single()
         if (pErr) throw pErr
+        hecho.abonos.push((abono as { id: string }).id)
         if (applied === remaining) {
           await supabase.from('loans').update({ paid_at: new Date().toISOString() }).eq('id', loan.id)
+          hecho.saldados.push(loan.id)
         }
         leftover -= applied
       }
@@ -739,17 +782,30 @@ export function useSplitGroups(legacy: LegacyInputs) {
         note: s.note ?? null,
         account_id: s.accountId ?? null,
       }
-      let { error: stErr } = await supabase
+      let { data: st, error: stErr } = await supabase
         .from('split_settlements')
         .insert(s.expenseId ? { ...fila, expense_id: s.expenseId } : fila)
+        .select('id')
+        .single()
       // Sin la migración 033 la columna no existe y PostgREST lo rechaza. El
       // pago tiene que registrarse igual — el saldo es lo que importa —, así
       // que se reintenta sin el vínculo: la fila del gasto no dirá "Saldado"
       // hasta que se corra la migración, pero nadie pierde un pago.
       if (stErr && s.expenseId && (stErr.code === 'PGRST204' || stErr.code === '42703')) {
-        ;({ error: stErr } = await supabase.from('split_settlements').insert(fila))
+        ;({ data: st, error: stErr } = await supabase.from('split_settlements').insert(fila).select('id').single())
       }
       if (stErr) throw stErr
+      hecho.liquidacionId = (st as { id: string } | null)?.id ?? null
+    }
+
+    const destinos = [
+      ...hecho.abonos.map((id) => ({ loan_payment_id: id })),
+      ...(hecho.liquidacionId ? [{ settlement_id: hecho.liquidacionId }] : []),
+    ]
+    if (s.movimientoId) {
+      for (const d of destinos) await ligarMovimiento(user.id, s.movimientoId, d)
+      await fetchAll()
+      return hecho
     }
 
     // One transaction row for the FULL settled amount (not just leftover).
@@ -760,16 +816,22 @@ export function useSplitGroups(legacy: LegacyInputs) {
       const groupName = groups.find((g) => g.id === groupId)?.name ?? ''
       const conQuien = displayName(contactMember)
       const enConexion = gMembers.filter((m) => m.left_at == null).length === 2
-      await supabase.from('transactions').insert({
-        user_id: user.id,
-        account_id: s.accountId,
-        amount: montoEnCuenta(cuentaPago, txAmount >= 0 ? 'entra' : 'sale', Math.abs(txAmount)),
-        type: 'transaction',
-        description: `Liquidación con ${conQuien}${!enConexion && groupName ? ` · ${groupName}` : ''}`,
-        date: toKey(new Date()),
-      })
+      const { data: tx } = await supabase
+        .from('transactions')
+        .insert({
+          user_id: user.id,
+          account_id: s.accountId,
+          amount: montoEnCuenta(cuentaPago, txAmount >= 0 ? 'entra' : 'sale', Math.abs(txAmount)),
+          type: 'transaction',
+          description: `Liquidación con ${conQuien}${!enConexion && groupName ? ` · ${groupName}` : ''}`,
+          date: toKey(new Date()),
+        })
+        .select('id')
+        .single()
+      if (tx) for (const d of destinos) await ligarSiSePuede(user.id, (tx as { id: string }).id, d)
     }
     await fetchAll()
+    return hecho
   }
 
   async function deleteGroup(groupId: string) {

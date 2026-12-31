@@ -107,7 +107,7 @@ export function useLoanActions(options: Options) {
           onSubmit={async (amount, opts) => {
             const l = abonoLoan
             await settle(
-              () => loans.addPayment(l.id, amount, opts),
+              async () => void (await loans.addPayment(l.id, amount, opts)),
               ['Abono registrado', `${formatMXN(amount)} · ${l.name}`],
               'No se pudo registrar el abono',
             )

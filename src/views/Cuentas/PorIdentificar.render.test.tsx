@@ -123,6 +123,29 @@ describe('bandeja «Por identificar»', () => {
     expect(screen.getByText(/^1 movimiento sin categoría/)).toBeTruthy()
   })
 
+  it('pregunta por los que suelen dividirse, abre la hoja y recuerda «Sólo mío»', { timeout: 30_000 }, async () => {
+    const { useUiStore } = await import('@/store/uiStore')
+    localStorage.clear()
+    await montar([mov('m1', 'tar', 900, 'TAQUERIA EL PASO', { category_id: 'com' }), mov('m2', 'tar', 90, 'TAQUERIA EL PASO', { category_id: 'com' }), mov('m3', 'tar', 900, 'FARMACIA CENTRO', { category_id: 'com' })])
+    const seccion = screen.getByRole('region', { name: 'Posibles divididos' })
+    expect(within(seccion).getAllByRole('listitem')).toHaveLength(1)
+    await tocar(within(seccion).getByRole('button', { name: 'Dividir' }))
+    expect(useUiStore.getState().repartir).toMatchObject({ sentido: 'salio', movimiento: { id: 'm1', amount: 900 } })
+    useUiStore.setState({ repartir: null })
+    await tocar(within(seccion).getByRole('button', { name: 'Sólo mío' }))
+    expect(screen.queryByRole('region', { name: 'Posibles divididos' })).toBeNull()
+    expect(localStorage.getItem('fortnight:dividir:no')).toBe('["m1"]')
+    expect(doble.llamadas).toEqual([])
+    localStorage.clear()
+  })
+
+  it('lo que fue todo de otra persona ya no pide categoría', { timeout: 30_000 }, async () => {
+    const enlace = { id: 'e', transaction_id: 'm1', expense_id: null, loan_id: 'l', loan_payment_id: null, settlement_id: null, loans: { name: 'Ana', amount: 500 } }
+    await montar([mov('m1', 'deb', -500, 'SPEI ENVIADO ANA'), mov('m2', 'tar', 30, 'OXXO SUR')], { movimiento_enlaces: [enlace] })
+    expect(screen.getByText('1 movimiento sin categoría · $30.00')).toBeTruthy()
+    expect(screen.queryByText(/Spei enviado ana/i)).toBeNull()
+  })
+
   it('si no se pudo guardar, lo dice y no lo da por hecho', { timeout: 30_000 }, async () => {
     await montar([mov('m1', 'tar', 30, 'OXXO SUR')], {}, { transactions: { message: 'sin permiso', code: '42501' } })
     await tocar(screen.getByRole('button', { name: 'Comida' }))

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { ligarMovimiento, ligarSiSePuede } from '@/lib/enlaces'
 import { montoEnCuenta } from '@/lib/movimiento'
 import { tipoDeCuenta } from '@/lib/tipoDeCuenta'
 import { toKey } from '@/lib/localDate'
@@ -116,7 +117,8 @@ export function useLoans() {
 
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
-  async function create(loan: NewLoan) {
+  /** Con `movimientoId`, la transferencia que ya registraste ES el préstamo: se liga. */
+  async function create(loan: NewLoan, movimientoId?: string): Promise<string | null> {
     if (!user) throw new Error('Not authenticated')
     const tempId = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -138,7 +140,7 @@ export function useLoans() {
     // `loan_date` sigue la misma regla: sólo viaja cuando el usuario eligió una
     // fecha. Un préstamo de hoy se registra igual en una base sin la migración 034.
     const { group_id, loan_date, ...rest } = loan
-    const { error: err } = await supabase
+    const { data: creado, error: err } = await supabase
       .from('loans')
       .insert({
         ...rest,
@@ -147,6 +149,8 @@ export function useLoans() {
         ...(group_id ? { group_id } : {}),
         ...(loan_date ? { loan_date } : {}),
       })
+      .select('id')
+      .single()
     if (err && loan_date && /loan_date/.test(err.message ?? '')) {
       setData((prev) => prev.filter((l) => l.id !== tempId))
       // Perder en silencio la fecha que el usuario escribió sería peor que fallar:
@@ -157,6 +161,17 @@ export function useLoans() {
       setData((prev) => prev.filter((l) => l.id !== tempId))
       throw err
     }
+    const id = (creado as { id: string } | null)?.id ?? null
+    if (movimientoId && id) {
+      try {
+        await ligarMovimiento(user.id, movimientoId, { loan_id: id })
+      } catch (e) {
+        await supabase.from('loans').delete().eq('id', id)
+        setData((prev) => prev.filter((l) => l.id !== tempId && l.id !== id))
+        throw e
+      }
+    }
+    return id
   }
 
   async function update(id: string, patch: LoanPatch) {
@@ -243,11 +258,11 @@ export function useLoans() {
   async function addPayment(
     loanId: string,
     amount: number,
-    opts?: { accountId?: string | null; note?: string | null },
-  ) {
+    opts?: { accountId?: string | null; note?: string | null; movimientoId?: string },
+  ): Promise<string | null> {
     if (!user) throw new Error('Not authenticated')
     const loan = data.find((l) => l.id === loanId)
-    if (!loan) return
+    if (!loan) return null
     const cuenta = opts?.accountId ? await tipoDeCuenta(opts.accountId) : null
     const tempId = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -280,24 +295,41 @@ export function useLoans() {
       throw err ?? new Error('No se pudo registrar el abono')
     }
 
+    if (opts?.movimientoId) {
+      try {
+        await ligarMovimiento(user.id, opts.movimientoId, { loan_payment_id: inserted.id })
+      } catch (e) {
+        await supabase.from('loan_payments').delete().eq('id', inserted.id)
+        setPayments((prev) => prev.filter((p) => p.id !== tempId))
+        throw e
+      }
+      return inserted.id
+    }
+
     if (opts?.accountId) {
       const txAmount = montoEnCuenta(cuenta, loan.direction === 'owed_to_me' ? 'entra' : 'sale', amount)
-      const { error: txErr } = await supabase.from('transactions').insert({
-        user_id: user.id,
-        account_id: opts.accountId,
-        amount: txAmount,
-        type: 'transaction',
-        description: `Abono: ${loan.name}`,
-        // Día local: a las 6 pm en CDMX, el día UTC ya es mañana.
-        date: toKey(new Date()),
-      })
+      const { data: tx, error: txErr } = await supabase
+        .from('transactions')
+        .insert({
+          user_id: user.id,
+          account_id: opts.accountId,
+          amount: txAmount,
+          type: 'transaction',
+          description: `Abono: ${loan.name}`,
+          // Día local: a las 6 pm en CDMX, el día UTC ya es mañana.
+          date: toKey(new Date()),
+        })
+        .select('id')
+        .single()
       if (txErr) {
         // Undo the payment so the loan balance and the account never disagree.
         await supabase.from('loan_payments').delete().eq('id', inserted.id)
         setPayments((prev) => prev.filter((p) => p.id !== tempId))
         throw txErr
       }
+      await ligarSiSePuede(user.id, (tx as { id: string }).id, { loan_payment_id: inserted.id })
     }
+    return inserted.id
   }
 
   async function deletePayment(paymentId: string) {

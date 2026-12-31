@@ -1,22 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccounts } from '@/hooks/useAccounts'
 import { useAuth } from '@/hooks/useAuth'
+import { useEnlaces } from '@/hooks/useEnlaces'
 import { supabase } from '@/lib/supabase'
 import { avisarCambioEnTarjetas } from '@/lib/avisoTarjetas'
 import { toKey } from '@/lib/calendar'
 import { esTablaFaltante } from '@/lib/esquema'
 import {
   agruparPorComercio,
+  claveComercio,
   emparejarPropios,
   faltaIdentificar,
   historialDeCategorias,
   type GrupoComercio,
   type ParPropio,
 } from '@/dominio/comercios'
+import { clasificar } from '@/dominio/movimiento'
+import { posibleDividido } from '@/dominio/sugerencias'
+import { guardarDescartados, guardarUmbral, leerDescartados, leerUmbral } from '@/lib/dividirPrefs'
 import type { Transaction } from '@/types'
 
 const PAGINA = 1000
 const LOTE = 100
+/** Hasta cuándo tiene caso preguntar si algo se dividió: unos dos estados de cuenta. */
+const DIAS_POSIBLES = 120
 const COLUMNAS = 'id, account_id, amount, date, description, type, category_id, transfer_id, installment_id, source'
 
 export type MovIdentificar = Pick<
@@ -59,6 +66,9 @@ export function usePorIdentificar() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [channelKey] = useState(() => crypto.randomUUID())
+  const enlaces = useEnlaces()
+  const [umbral, setUmbral] = useState(leerUmbral)
+  const [descartados, setDescartados] = useState(leerDescartados)
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cargar = useCallback(async () => {
@@ -114,18 +124,38 @@ export function usePorIdentificar() {
   const pares = useMemo(() => emparejarPropios(movs, cuentas), [movs, cuentas])
   const enPar = useMemo(() => new Set(pares.flatMap((p) => [p.salida.id, p.entrada.id])), [pares])
   // Lo que parece moverse entre tus cuentas se resuelve arriba, no dos veces.
-  const grupos = useMemo(() => agruparPorComercio(movs.filter((m) => !enPar.has(m.id)), cuentas), [movs, cuentas, enPar])
+  // Y lo que fue todo de otra persona (un préstamo, un pago que te hicieron) no
+  // es gasto ni ingreso: no hay categoría que ponerle.
+  const { de: enlacesDe, parte: parteDe } = enlaces
+  const grupos = useMemo(
+    () => agruparPorComercio(movs.filter((m) => !enPar.has(m.id) && !parteDe(m).cubierto), cuentas),
+    [movs, cuentas, enPar, parteDe],
+  )
+  const posibles = useMemo(() => {
+    const desde = new Date()
+    desde.setDate(desde.getDate() - DIAS_POSIBLES)
+    const limite = toKey(desde)
+    const antes = new Set(movs.filter((m) => enlacesDe(m.id).some((e) => e.tipo === 'gasto')).map((m) => claveComercio(m.description)).filter(Boolean))
+    return movs.flatMap((m) => {
+      if (m.date < limite || descartados.has(m.id) || enPar.has(m.id) || enlacesDe(m.id).length) return []
+      const clase = clasificar(m, cuentas.get(m.account_id))
+      if (clase !== 'gasto' && !(clase === 'cargo-msi' && Number(m.amount) > 0)) return []
+      const motivo = posibleDividido(m, { umbral, antes })
+      return motivo ? [{ mov: m, motivo }] : []
+    })
+  }, [movs, cuentas, enPar, enlacesDe, umbral, descartados])
   const historial = useMemo(() => historialDeCategorias(movs), [movs])
   const avance = useMemo(() => {
     let faltan = 0
     let listos = 0
     for (const m of movs) {
       const cuenta = cuentas.get(m.account_id)
+      if (parteDe(m).cubierto) continue
       if (faltaIdentificar(m, cuenta)) faltan++
       else if (m.category_id && faltaIdentificar({ ...m, category_id: null }, cuenta)) listos++
     }
     return { faltan, listos }
-  }, [movs, cuentas])
+  }, [movs, cuentas, parteDe])
 
   const cambiarLocal = (ids: ReadonlySet<string>, patch: Partial<MovIdentificar>) =>
     setMovs((prev) => prev.map((m) => (ids.has(m.id) ? { ...m, ...patch } : m)))
@@ -213,14 +243,37 @@ export function usePorIdentificar() {
     }
   }
 
+  function cambiarUmbral(n: number) {
+    setUmbral(n)
+    guardarUmbral(n)
+  }
+
+  /** «Fue sólo mío»: no se vuelve a preguntar por ese cargo. */
+  function noFueDividido(id: string): () => void {
+    const poner = (f: (s: Set<string>) => void) =>
+      setDescartados((prev) => {
+        const s = new Set(prev)
+        f(s)
+        guardarDescartados(s)
+        return s
+      })
+    poner((s) => s.add(id))
+    return () => poner((s) => s.delete(id))
+  }
+
   return {
     grupos,
+    posibles,
+    umbral,
+    cambiarUmbral,
+    noFueDividido,
+    enlaces,
     pares,
     reglas,
     historial,
     avance,
     cuentas,
-    loading: loading || cargandoCuentas,
+    loading: loading || cargandoCuentas || enlaces.loading,
     error,
     identificar,
     unir,
@@ -231,6 +284,7 @@ export function usePorIdentificar() {
 /** Cuántos movimientos no dicen en qué fueron. Para el aviso de Inicio y de Cuentas. */
 export function useConteoPorIdentificar(cuentas: readonly { id: string; type: string }[]): number {
   const { user } = useAuth()
+  const { parte } = useEnlaces()
   const [filas, setFilas] = useState<Pick<MovIdentificar, 'id' | 'account_id' | 'amount' | 'date' | 'description' | 'type' | 'category_id'>[]>([])
 
   useEffect(() => {
@@ -254,6 +308,6 @@ export function useConteoPorIdentificar(cuentas: readonly { id: string; type: st
 
   return useMemo(() => {
     const tipo = new Map(cuentas.map((c) => [c.id, c]))
-    return filas.filter((m) => faltaIdentificar(m, tipo.get(m.account_id))).length
-  }, [filas, cuentas])
+    return filas.filter((m) => faltaIdentificar(m, tipo.get(m.account_id)) && !parte(m).cubierto).length
+  }, [filas, cuentas, parte])
 }

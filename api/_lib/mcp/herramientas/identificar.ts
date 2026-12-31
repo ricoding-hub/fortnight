@@ -10,6 +10,7 @@ import {
   type MovimientoDominio,
 } from '../../../../src/dominio/comercios.js'
 import { addDays, fromKey, toKey } from '../../../../src/dominio/fechas.js'
+import { COLUMNAS_ENLACE, leerEnlace, parteReal, type Enlace } from '../../../../src/dominio/sugerencias.js'
 import { siNo } from '../esquemas.js'
 import { ErrorHerramienta, esquemaFecha, falla, normal } from './escritura.js'
 
@@ -30,6 +31,21 @@ export async function reglasDe(sb: SupabaseClient): Promise<Map<string, string>>
     falla('leer tus reglas de comercios', r.error)
   }
   return new Map(((r.data ?? []) as { comercio: string; category_id: string }[]).map((x) => [x.comercio, x.category_id]))
+}
+
+/** movimiento → lo que de él es de otros. Sin la migración 049, nada. */
+async function enlacesDe(sb: SupabaseClient): Promise<Map<string, Enlace[]>> {
+  const r = await sb.from('movimiento_enlaces').select(COLUMNAS_ENLACE).range(0, 1999)
+  if (r.error) {
+    if (FALTA_TABLA.includes(String(r.error.code))) return new Map()
+    falla('leer lo que dividiste', r.error)
+  }
+  const m = new Map<string, Enlace[]>()
+  for (const f of (r.data ?? []) as unknown as Record<string, unknown>[]) {
+    const e = leerEnlace(f)
+    if (e) m.set(e.transaction_id, [...(m.get(e.transaction_id) ?? []), e])
+  }
+  return m
 }
 
 export const entradaPorIdentificar = z.object({
@@ -95,14 +111,17 @@ async function leerTodo(sb: SupabaseClient, desde: string, hasta: string | undef
 
 export async function listarPorIdentificar(sb: SupabaseClient, hoy: string, e: z.infer<typeof entradaPorIdentificar>): Promise<SalidaPorIdentificar> {
   const desde = e.desde ?? toKey(addDays(fromKey(hoy), -365))
-  const [movs, rc, rk, reglas] = await Promise.all([
+  const [todos, enlaces, rc, rk, reglas] = await Promise.all([
     leerTodo(sb, desde, e.hasta),
+    enlacesDe(sb),
     sb.from('accounts').select('id, name, type'),
     sb.from('categories').select('id, name, kind'),
     reglasDe(sb),
   ])
   if (rc.error) falla('leer las cuentas', rc.error)
   if (rk.error) falla('leer las categorías', rk.error)
+  // Lo que fue todo de otra persona no es gasto ni ingreso tuyo.
+  const movs = todos.filter((m) => !parteReal(m.amount, enlaces.get(m.id) ?? []).cubierto)
   const cuentas = new Map(((rc.data ?? []) as { id: string; name: string; type: string }[]).map((c) => [c.id, c]))
   const categorias = (rk.data ?? []) as { id: string; name: string; kind: string }[]
   const historial = historialDeCategorias(movs)

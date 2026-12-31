@@ -41,6 +41,7 @@ import { ExpenseDetailModal } from '@/components/split/ExpenseDetailModal'
 import { BalanceHero } from '@/components/split/BalanceHero'
 import { GroupMovements } from '@/components/split/GroupMovements'
 import { LoanRow } from '@/components/split/LoanRow'
+import { useEnlaces } from '@/hooks/useEnlaces'
 import { useLoanActions } from '@/hooks/useLoanActions'
 import { ImageCropModal } from '@/components/ui/ImageCropModal'
 import { ImageViewerModal } from '@/components/ui/ImageViewerModal'
@@ -60,6 +61,7 @@ export function PrestamoGrupo() {
   const pedirInvitacion = (location.state as { invitar?: boolean } | null)?.invitar === true
   const toast = useToast()
   const { user } = useAuth()
+  const enlaces = useEnlaces()
   const loans = useLoans()
   const {
     groups,
@@ -902,6 +904,10 @@ export function PrestamoGrupo() {
         open={viewingExpense != null}
         onClose={() => setViewingExpense(null)}
         expense={viewingExpense}
+        onVerCargo={(() => {
+          const cargo = viewingExpense && enlaces.data.find((e) => e.tipo === 'gasto' && e.ref === viewingExpense.id)
+          return cargo ? () => navigate(`/cuentas/movimientos?ver=${cargo.transaction_id}`) : null
+        })()}
         shares={viewingExpense ? g.sharesByExpense.get(viewingExpense.id) ?? [] : []}
         members={g.members.map((m) => ({ ...m, name: displayName(m) }))}
         category={viewingExpense?.category_id ? categoriesById.get(viewingExpense.category_id) ?? null : null}

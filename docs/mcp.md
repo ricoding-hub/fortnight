@@ -228,6 +228,12 @@ queda como sugerencia. Un pago de tarjeta en un estado de débito se une con su
 otra mitad si ya está en la tarjeta y, si no, entra como transferencia: antes
 contaba como gasto.
 
+**Lo que es de otros** (v1.26). `movimiento_enlaces` (049) liga un movimiento con
+un gasto dividido, préstamo, abono o liquidación. `parteReal`
+(`src/dominio/sugerencias.ts`) calcula cuánto es del usuario con los montos de
+hoy. Lo cubierto por completo no sale en `listar_por_identificar`. La tabla es
+privada: el resto del grupo ve el gasto, no con qué movimiento se pagó.
+
 **`parcial: true`** importa movimientos sueltos sin crear un `card_statements`,
 sin ciclo y sin MSI. Sin saldo del banco se conserva el de Fortnight.
 
