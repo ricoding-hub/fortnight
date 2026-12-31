@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { IconArrowsLeftRight, IconChevronRight, IconSearch, IconTags } from '@tabler/icons-react'
 import { useTransactions } from '@/hooks/useTransactions'
 import { useAccounts } from '@/hooks/useAccounts'
 import { useCategories } from '@/hooks/useCategories'
+import { useEnlaces } from '@/hooks/useEnlaces'
 import { useConteoPorIdentificar } from '@/hooks/usePorIdentificar'
 import { TransactionRow } from '@/components/TransactionRow'
 import { TransactionDetailModal } from '@/components/TransactionDetailModal'
@@ -16,6 +17,7 @@ import { Select } from '@/components/ui/Select'
 import { formatDateGroupMX } from '@/lib/format'
 import { toKey } from '@/lib/calendar'
 import { coincide, construirTexto } from '@/lib/movementSearch'
+import { supabase } from '@/lib/supabase'
 import type { Transaction } from '@/types'
 
 /** Splits a date-desc transaction list into consecutive same-date groups. */
@@ -41,7 +43,7 @@ const DEFAULT_FROM = isoDaysAgo(30)
 const SIN_CATEGORIA = 'sin'
 
 export function Movimientos() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [account, setAccount] = useState(() => searchParams.get('account') ?? '')
   const [category, setCategory] = useState('')
   const [busqueda, setBusqueda] = useState('')
@@ -78,6 +80,28 @@ export function Movimientos() {
     [categories],
   )
   const porIdentificar = useConteoPorIdentificar(accounts)
+  const enlaces = useEnlaces()
+
+  // «Ver el cargo» desde un gasto dividido: puede ser más viejo que la ventana de
+  // 30 días, así que se pide por id y se abre su detalle.
+  const ver = searchParams.get('ver')
+  useEffect(() => {
+    if (!ver) return
+    let vivo = true
+    void supabase
+      .from('transactions')
+      .select('*')
+      .eq('id', ver)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!vivo) return
+        if (data) setSelected(data as Transaction)
+        setSearchParams({}, { replace: true })
+      })
+    return () => {
+      vivo = false
+    }
+  }, [ver, setSearchParams])
   const visibles = useMemo(() => {
     if (!busqueda.trim()) return transactions
     return transactions.filter((t) =>
@@ -269,6 +293,7 @@ export function Movimientos() {
           category={
             selected.category_id ? categoryById.get(selected.category_id) : undefined
           }
+          reparto={{ enlaces: enlaces.de(selected.id), parte: enlaces.parte(selected) }}
           onClose={() => setSelected(null)}
           onDelete={deleteTransaction}
           onEdit={() => {

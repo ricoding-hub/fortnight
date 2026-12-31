@@ -152,9 +152,20 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.26.0"
+            date="30 dic 2026"
+            current
+            notes={[
+              'Divide un cargo que ya tienes en dos toques: eliges con quién y si es mitad, todo u otro monto. No se crea otro movimiento ni cambian tus saldos',
+              '"Por identificar" te pregunta por los restaurantes, viajes y Uber que quizá pagaste por varios',
+              'Si ya lo habías anotado en Préstamos, lo liga en vez de repetirlo',
+              'Un depósito puede ser alguien pagándote lo que te debía: abona su deuda y no cuenta como ingreso',
+              'El detalle de cada movimiento te dice cuál es tu parte',
+            ]}
+          />
+          <VersionRow
             version="1.25.0"
             date="24 dic 2026"
-            current
             notes={[
               '"Por identificar" agrupa por comercio lo que no tiene categoría. Aceptas la sugerencia con un toque y se recuerda para lo que llegue',
               'Puedes crear tus propias categorías, con color e ícono. Restaurantes puede ser parte de Comida',

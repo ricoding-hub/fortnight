@@ -1,22 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccounts } from '@/hooks/useAccounts'
 import { useAuth } from '@/hooks/useAuth'
+import { useEnlaces } from '@/hooks/useEnlaces'
 import { supabase } from '@/lib/supabase'
 import { avisarCambioEnTarjetas } from '@/lib/avisoTarjetas'
 import { toKey } from '@/lib/calendar'
 import { esTablaFaltante } from '@/lib/esquema'
 import {
   agruparPorComercio,
+  claveComercio,
   emparejarPropios,
   faltaIdentificar,
   historialDeCategorias,
   type GrupoComercio,
   type ParPropio,
 } from '@/dominio/comercios'
+import { clasificar } from '@/dominio/movimiento'
+import { posibleDividido, yaCapturados, type YaCapturado } from '@/dominio/sugerencias'
+import { memberIsMe } from '@/lib/loanFormat'
+import { guardarDescartados, guardarUmbral, leerDescartados, leerUmbral } from '@/lib/dividirPrefs'
 import type { Transaction } from '@/types'
 
 const PAGINA = 1000
 const LOTE = 100
+/** Hasta cuándo tiene caso preguntar si algo se dividió: unos dos estados de cuenta. */
+const DIAS_POSIBLES = 120
 const COLUMNAS = 'id, account_id, amount, date, description, type, category_id, transfer_id, installment_id, source'
 
 export type MovIdentificar = Pick<
@@ -29,6 +37,44 @@ function desdeHaceUnAno(): string {
   const d = new Date()
   d.setFullYear(d.getFullYear() - 1)
   return toKey(d)
+}
+
+function hace(dias: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() - dias)
+  return toKey(d)
+}
+
+/**
+ * Lo que ya capturaste en Préstamos y te deben: gastos que pagaste tú y dinero
+ * que prestaste. Para no preguntar por algo que ya está, sino ofrecer ligarlo.
+ * Es una ayuda: si no se puede leer, la bandeja funciona igual.
+ */
+async function leerCapturados(userId: string): Promise<YaCapturado[]> {
+  const [g, l] = await Promise.all([
+    supabase
+      .from('split_expenses')
+      .select('id, description, amount, expense_date, paid_by_member_id, split_members!paid_by_member_id(is_me, member_user_id), split_expense_shares(member_id, amount)')
+      .gte('expense_date', hace(DIAS_POSIBLES + 3)),
+    supabase.from('loans').select('id, name, notes, amount, loan_date, created_at').eq('direction', 'owed_to_me').gte('created_at', hace(DIAS_POSIBLES + 30)),
+  ])
+  const gastos = ((g.data ?? []) as unknown as {
+    id: string
+    description: string
+    amount: number
+    expense_date: string
+    paid_by_member_id: string
+    split_members: { is_me: boolean; member_user_id: string | null } | null
+    split_expense_shares: { member_id: string; amount: number }[] | null
+  }[]).flatMap((e): YaCapturado[] => {
+    if (!e.split_members || !memberIsMe(e.split_members, userId)) return []
+    const deOtros = (e.split_expense_shares ?? []).filter((s) => s.member_id !== e.paid_by_member_id).reduce((s, x) => s + Number(x.amount), 0)
+    return deOtros > 0 ? [{ tipo: 'gasto', id: e.id, descripcion: e.description, con: '', total: Number(e.amount), deOtros, fecha: e.expense_date }] : []
+  })
+  const prestamos = ((l.data ?? []) as { id: string; name: string; notes: string | null; amount: number; loan_date: string | null; created_at: string }[]).map(
+    (x): YaCapturado => ({ tipo: 'prestamo', id: x.id, descripcion: x.notes || x.name, con: x.name, total: Number(x.amount), deOtros: Number(x.amount), fecha: (x.loan_date ?? x.created_at).slice(0, 10) }),
+  )
+  return [...gastos, ...prestamos]
 }
 
 /** Los dos movimientos vuelven a ser sueltos. No cambia ningún saldo. */
@@ -56,9 +102,13 @@ export function usePorIdentificar() {
   const { data: accounts, loading: cargandoCuentas } = useAccounts()
   const [movs, setMovs] = useState<MovIdentificar[]>([])
   const [reglas, setReglas] = useState<Map<string, string>>(new Map())
+  const [capturados, setCapturados] = useState<YaCapturado[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [channelKey] = useState(() => crypto.randomUUID())
+  const enlaces = useEnlaces()
+  const [umbral, setUmbral] = useState(leerUmbral)
+  const [descartados, setDescartados] = useState(leerDescartados)
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cargar = useCallback(async () => {
@@ -87,6 +137,7 @@ export function usePorIdentificar() {
     if (r.error && !esTablaFaltante(r.error)) setError(r.error)
     else setError(null)
     setReglas(new Map(((r.data ?? []) as { comercio: string; category_id: string }[]).map((x) => [x.comercio, x.category_id])))
+    setCapturados(await leerCapturados(user.id))
     setMovs(filas)
     setLoading(false)
   }, [user])
@@ -114,18 +165,42 @@ export function usePorIdentificar() {
   const pares = useMemo(() => emparejarPropios(movs, cuentas), [movs, cuentas])
   const enPar = useMemo(() => new Set(pares.flatMap((p) => [p.salida.id, p.entrada.id])), [pares])
   // Lo que parece moverse entre tus cuentas se resuelve arriba, no dos veces.
-  const grupos = useMemo(() => agruparPorComercio(movs.filter((m) => !enPar.has(m.id)), cuentas), [movs, cuentas, enPar])
+  // Y lo que fue todo de otra persona (un préstamo, un pago que te hicieron) no
+  // es gasto ni ingreso: no hay categoría que ponerle.
+  const { de: enlacesDe, parte: parteDe } = enlaces
+  const grupos = useMemo(
+    () => agruparPorComercio(movs.filter((m) => !enPar.has(m.id) && !parteDe(m).cubierto), cuentas),
+    [movs, cuentas, enPar, parteDe],
+  )
+  const posibles = useMemo(() => {
+    const limite = hace(DIAS_POSIBLES)
+    const ligados = new Set(enlaces.data.map((e) => e.ref))
+    const sueltos = capturados.filter((c) => !ligados.has(c.id))
+    const antes = new Set(movs.filter((m) => enlacesDe(m.id).some((e) => e.tipo === 'gasto')).map((m) => claveComercio(m.description)).filter(Boolean))
+    const lista = movs.flatMap((m): { mov: MovIdentificar; motivo: 'capturado' | 'antes' | 'tipo'; parecido: string | null }[] => {
+      if (m.date < limite || descartados.has(m.id) || enPar.has(m.id) || enlacesDe(m.id).length) return []
+      const clase = clasificar(m, cuentas.get(m.account_id))
+      if (clase !== 'gasto' && !(clase === 'cargo-msi' && Number(m.amount) > 0)) return []
+      const ya = yaCapturados(m, sueltos)[0]
+      if (ya) return [{ mov: m, motivo: 'capturado', parecido: ya.descripcion }]
+      const motivo = posibleDividido(m, { umbral, antes })
+      return motivo ? [{ mov: m, motivo, parecido: null }] : []
+    })
+    // Lo que ya está en Préstamos, primero: se resuelve con un toque.
+    return lista.sort((a, b) => Number(b.motivo === 'capturado') - Number(a.motivo === 'capturado'))
+  }, [movs, cuentas, enPar, enlacesDe, enlaces.data, capturados, umbral, descartados])
   const historial = useMemo(() => historialDeCategorias(movs), [movs])
   const avance = useMemo(() => {
     let faltan = 0
     let listos = 0
     for (const m of movs) {
       const cuenta = cuentas.get(m.account_id)
+      if (parteDe(m).cubierto) continue
       if (faltaIdentificar(m, cuenta)) faltan++
       else if (m.category_id && faltaIdentificar({ ...m, category_id: null }, cuenta)) listos++
     }
     return { faltan, listos }
-  }, [movs, cuentas])
+  }, [movs, cuentas, parteDe])
 
   const cambiarLocal = (ids: ReadonlySet<string>, patch: Partial<MovIdentificar>) =>
     setMovs((prev) => prev.map((m) => (ids.has(m.id) ? { ...m, ...patch } : m)))
@@ -213,14 +288,37 @@ export function usePorIdentificar() {
     }
   }
 
+  function cambiarUmbral(n: number) {
+    setUmbral(n)
+    guardarUmbral(n)
+  }
+
+  /** «Fue sólo mío»: no se vuelve a preguntar por ese cargo. */
+  function noFueDividido(id: string): () => void {
+    const poner = (f: (s: Set<string>) => void) =>
+      setDescartados((prev) => {
+        const s = new Set(prev)
+        f(s)
+        guardarDescartados(s)
+        return s
+      })
+    poner((s) => s.add(id))
+    return () => poner((s) => s.delete(id))
+  }
+
   return {
     grupos,
+    posibles,
+    umbral,
+    cambiarUmbral,
+    noFueDividido,
+    enlaces,
     pares,
     reglas,
     historial,
     avance,
     cuentas,
-    loading: loading || cargandoCuentas,
+    loading: loading || cargandoCuentas || enlaces.loading,
     error,
     identificar,
     unir,
@@ -231,6 +329,7 @@ export function usePorIdentificar() {
 /** Cuántos movimientos no dicen en qué fueron. Para el aviso de Inicio y de Cuentas. */
 export function useConteoPorIdentificar(cuentas: readonly { id: string; type: string }[]): number {
   const { user } = useAuth()
+  const { parte } = useEnlaces()
   const [filas, setFilas] = useState<Pick<MovIdentificar, 'id' | 'account_id' | 'amount' | 'date' | 'description' | 'type' | 'category_id'>[]>([])
 
   useEffect(() => {
@@ -254,6 +353,6 @@ export function useConteoPorIdentificar(cuentas: readonly { id: string; type: st
 
   return useMemo(() => {
     const tipo = new Map(cuentas.map((c) => [c.id, c]))
-    return filas.filter((m) => faltaIdentificar(m, tipo.get(m.account_id))).length
-  }, [filas, cuentas])
+    return filas.filter((m) => faltaIdentificar(m, tipo.get(m.account_id)) && !parte(m).cubierto).length
+  }, [filas, cuentas, parte])
 }

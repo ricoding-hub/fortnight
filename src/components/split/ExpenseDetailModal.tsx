@@ -1,5 +1,5 @@
 import { createElement } from 'react'
-import { IconCheck, IconPencil, IconTrash, IconReceipt } from '@tabler/icons-react'
+import { IconCheck, IconCreditCard, IconPencil, IconTrash, IconReceipt } from '@tabler/icons-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { categoryIcon, categoryColor } from '@/lib/categories'
@@ -30,6 +30,8 @@ interface ExpenseDetailModalProps {
   saldar?: { etiqueta: string; monto: number; onClick: () => void } | null
   /** Ya quedó saldado con una liquidación enlazada. */
   saldado?: boolean
+  /** Abre el movimiento con el que lo pagaste, si está ligado. Sólo lo ves tú. */
+  onVerCargo?: (() => void) | null
 }
 
 /**
@@ -48,6 +50,7 @@ export function ExpenseDetailModal({
   onDelete,
   saldar = null,
   saldado = false,
+  onVerCargo = null,
 }: ExpenseDetailModalProps) {
   if (!expense) return null
   const nameOf = (memberId: string) => members.find((m) => m.id === memberId)?.name ?? '—'
@@ -131,6 +134,12 @@ export function ExpenseDetailModal({
           <p className="flex items-center justify-center gap-1.5 rounded-xl bg-asset-soft/60 py-2.5 text-[12.5px] font-bold text-asset-deep">
             <IconCheck size={15} stroke={2.5} /> Este gasto ya está saldado
           </p>
+        )}
+
+        {onVerCargo && (
+          <Button variant="secondary" onClick={onVerCargo} className="w-full">
+            <IconCreditCard size={15} /> Ver el cargo con el que lo pagaste
+          </Button>
         )}
 
         {/* Actions */}

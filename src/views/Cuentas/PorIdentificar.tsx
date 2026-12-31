@@ -1,5 +1,5 @@
 import { createElement, useMemo, useState } from 'react'
-import { IconArrowRight, IconCategory, IconCheck, IconChevronDown, IconPlus, IconSparkles, IconTags } from '@tabler/icons-react'
+import { IconArrowRight, IconCategory, IconCheck, IconChevronDown, IconPlus, IconSparkles, IconTags, IconUsers } from '@tabler/icons-react'
 import clsx from 'clsx'
 import { CategoriaForm } from '@/components/categorias/CategoriaForm'
 import { CategoriasModal } from '@/components/categorias/CategoriasModal'
@@ -12,8 +12,10 @@ import { SkeletonRow } from '@/components/ui/Skeleton'
 import { useCategories } from '@/hooks/useCategories'
 import { usePorIdentificar, type MovIdentificar } from '@/hooks/usePorIdentificar'
 import { useToast } from '@/hooks/useToast'
-import { sugerirCategoria, type GrupoComercio, type ParPropio, type SugerenciaCategoria } from '@/dominio/comercios'
+import { useUiStore } from '@/store/uiStore'
+import { nombreComercio, sugerirCategoria, type GrupoComercio, type ParPropio, type SugerenciaCategoria } from '@/dominio/comercios'
 import { categoryColor, categoryIcon, mismoNombre, sugeridasQueFaltan, CATEGORIAS_SUGERIDAS } from '@/lib/categories'
+import { UMBRALES } from '@/lib/dividirPrefs'
 import { formatMXN } from '@/lib/format'
 import { fechaCorta } from '@/lib/movementDates'
 import type { Category } from '@/types'
@@ -45,6 +47,8 @@ export function PorIdentificar() {
   const [nueva, setNueva] = useState<{ eleccion: Eleccion; recordar: boolean } | null>(null)
   const [verCategorias, setVerCategorias] = useState(false)
   const [ocupado, setOcupado] = useState(false)
+  const [todosPosibles, setTodosPosibles] = useState(false)
+  const abrirRepartir = useUiStore((s) => s.abrirRepartir)
 
   const porId = useMemo(() => new Map(categorias.map((c) => [c.id, c])), [categorias])
   const sugerencias = useMemo(() => {
@@ -152,6 +156,9 @@ export function PorIdentificar() {
   }
 
   const vacio = p.grupos.length === 0 && p.pares.length === 0
+  const repartir = (m: MovIdentificar, sentido: 'salio' | 'entro') =>
+    abrirRepartir({ movimiento: { id: m.id, amount: m.amount, date: m.date, description: m.description, category_id: m.category_id }, sentido })
+  const posiblesVisibles = todosPosibles ? p.posibles : p.posibles.slice(0, 4)
 
   return (
     <div className="flex flex-col gap-3 px-4 pb-24 pt-2 animate-[fade-in_300ms_ease-out]">
@@ -249,6 +256,67 @@ export function PorIdentificar() {
         </section>
       )}
 
+      {p.posibles.length > 0 && (
+        <section aria-label="Posibles divididos" className="rounded-2xl bg-bg-elevated shadow-card">
+          <div className="flex items-start justify-between gap-3 px-4 pt-3.5">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-text">¿Los pagaste por varios?</h3>
+              <p className="text-[12px] text-text-secondary">{plural(p.posibles.length, 'cargo por revisar', 'cargos por revisar')}</p>
+            </div>
+            <label className="shrink-0 text-[12px] font-semibold text-text-secondary">
+              Desde{' '}
+              <select
+                value={p.umbral}
+                onChange={(e) => p.cambiarUmbral(Number(e.target.value))}
+                className="h-10 rounded-lg border border-border bg-bg-elevated px-2 text-[13px] font-bold text-text"
+              >
+                {[...new Set<number>([...UMBRALES, p.umbral])].sort((a, b) => a - b).map((n) => (
+                  <option key={n} value={n}>
+                    ${n.toLocaleString('es-MX')}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <ul className="mt-1 divide-y divide-border">
+            {posiblesVisibles.map(({ mov, motivo, parecido }) => (
+              <li key={mov.id} className="flex items-center gap-1.5 py-2 pl-4 pr-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-semibold text-text">{nombreComercio(mov.description)}</span>
+                  <span className="block truncate text-xs text-text-secondary">
+                    {formatMXN(Math.abs(Number(mov.amount)))} · {fechaCorta(mov.date)}
+                    {motivo === 'antes' && ' · ya lo has dividido'}
+                  </span>
+                  {parecido && <span className="block truncate text-xs font-semibold text-primary-deep">Parece «{parecido}» de Préstamos</span>}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const deshacer = p.noFueDividido(mov.id)
+                    toast.deshacer('Fue sólo tuyo', 'No se vuelve a preguntar', deshacer)
+                  }}
+                  className="min-h-[40px] shrink-0 rounded-full px-2.5 text-[13px] font-semibold text-text-secondary hover:bg-bg-secondary"
+                >
+                  Sólo mío
+                </button>
+                <button
+                  type="button"
+                  onClick={() => repartir(mov, 'salio')}
+                  className="min-h-[40px] shrink-0 rounded-full bg-primary-soft px-3.5 text-[13px] font-bold text-primary-deep"
+                >
+                  {parecido ? 'Ver' : 'Dividir'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {p.posibles.length > posiblesVisibles.length && (
+            <button type="button" onClick={() => setTodosPosibles(true)} className="min-h-[44px] w-full border-t border-border text-[13px] font-bold text-primary-deep">
+              Ver {p.posibles.length - posiblesVisibles.length} más
+            </button>
+          )}
+        </section>
+      )}
+
       {vacio ? (
         <EmptyState icon={IconCheck} title="Todo identificado" description="Cuando importes un estado de cuenta, lo que no se reconozca aparece aquí." />
       ) : (
@@ -302,6 +370,16 @@ export function PorIdentificar() {
                     >
                       {s ? 'Otra' : 'Elegir categoría'}
                     </button>
+                    {g.movs.length === 1 && (
+                      <button
+                        type="button"
+                        disabled={ocupado}
+                        onClick={() => repartir(g.movs[0], g.sentido === 'gasto' ? 'salio' : 'entro')}
+                        className="flex min-h-[40px] items-center gap-1.5 rounded-full border border-border px-3.5 text-[13px] font-semibold text-text transition-colors hover:bg-bg-secondary disabled:opacity-50"
+                      >
+                        <IconUsers size={15} /> {g.sentido === 'gasto' ? 'Dividir' : 'Me pagaron'}
+                      </button>
+                    )}
                   </div>
                   {expandido && (
                     <ul className="border-t border-border bg-bg-tinted">
@@ -313,6 +391,15 @@ export function PorIdentificar() {
                               {fechaCorta(m.date)} · {formatMXN(Math.abs(Number(m.amount)))}
                             </span>
                           </span>
+                          {g.movs.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => repartir(m, g.sentido === 'gasto' ? 'salio' : 'entro')}
+                              className="min-h-[40px] shrink-0 px-2 text-[12.5px] font-bold text-primary-deep"
+                            >
+                              {g.sentido === 'gasto' ? 'Dividir' : 'Me pagaron'}
+                            </button>
+                          )}
                           {g.movs.length > 1 && (
                             <button
                               type="button"

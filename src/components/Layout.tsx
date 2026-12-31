@@ -8,6 +8,7 @@ import { InstallPrompt } from '@/components/InstallPrompt'
 import { AvisoBarra } from '@/components/AvisoBarra'
 import { TarjetaHost } from '@/components/pagos/TarjetaHost'
 import { AMesesHost } from '@/components/msi/AMesesHost'
+import { RepartirHost } from '@/components/split/RepartirHost'
 import { AddSheet } from '@/components/add/AddSheet'
 import { useUiStore } from '@/store/uiStore'
 import { useAccounts } from '@/hooks/useAccounts'
@@ -113,6 +114,7 @@ export function Layout() {
       {/* Pagar una tarjeta / su estado de cuenta, desde Inicio, Cuentas o el calendario. */}
       <TarjetaHost />
       <AMesesHost />
+      <RepartirHost />
 
       {/* Global add-movement modal — driven by uiStore */}
       {!accountsLoading && (

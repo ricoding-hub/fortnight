@@ -15,6 +15,7 @@ import {
   IconNote,
   IconPencil,
   IconTrash,
+  IconUsers,
   IconWallet,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
@@ -25,6 +26,7 @@ import { categoryIcon, categoryColor } from '@/lib/categories'
 import { formatMXN } from '@/lib/format'
 import { clasificar, efectoEnPatrimonio, ETIQUETA_CLASE, tituloDePago } from '@/lib/movimiento'
 import { separarTransferencia } from '@/hooks/usePorIdentificar'
+import type { Enlace, ParteReal } from '@/dominio/sugerencias'
 import { useUiStore } from '@/store/uiStore'
 import type { Account, Category, Transaction } from '@/types'
 
@@ -34,6 +36,8 @@ interface TransactionDetailModalProps {
   category?: Category
   onClose: () => void
   onDelete: (id: string) => Promise<void>
+  /** Lo que de este movimiento es de otros, y con quién (ver useEnlaces). */
+  reparto?: { enlaces: Enlace[]; parte: ParteReal }
   /** Abrir la edición. Ausente para el cargo de un MSI (se edita desde su plan). */
   onEdit?: () => void
 }
@@ -84,6 +88,7 @@ export function TransactionDetailModal({
   category,
   onClose,
   onDelete,
+  reparto,
   onEdit,
 }: TransactionDetailModalProps) {
   const toast = useToast()
@@ -102,6 +107,10 @@ export function TransactionDetailModal({
     !transaction.installment_id &&
     (transaction.type === 'transaction' || transaction.type === 'sync') &&
     Number(transaction.amount) > 0
+
+  const abrirRepartir = useUiStore((s) => s.abrirRepartir)
+  const salio = clase === 'gasto' || clase === 'cargo-msi'
+  const repartible = (salio && Number(transaction.amount) !== 0) || clase === 'ingreso'
 
   // Same net-worth sign convention used by TransactionRow so the detail
   // matches what the user tapped on.
@@ -244,6 +253,35 @@ export function TransactionDetailModal({
               </button>
             </div>
           </div>
+        )}
+
+        {reparto && reparto.enlaces.length > 0 && (
+          <div className="mt-4 rounded-xl bg-primary-soft/40 px-3.5 py-3 text-[12.5px] leading-snug text-text">
+            <p className="font-bold">
+              {salio ? 'Tu parte' : 'Tu ingreso'}: {formatMXN(reparto.parte.mia)}
+            </p>
+            <ul className="mt-1 text-text-secondary">
+              {reparto.enlaces.map((e) => (
+                <li key={e.id}>
+                  {e.nombre ?? 'Pago entre personas'}: {formatMXN(e.monto)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {repartible && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose()
+              const { id, amount, date, description, category_id } = transaction
+              abrirRepartir({ movimiento: { id, amount, date, description, category_id }, sentido: salio ? 'salio' : 'entro' })
+            }}
+            className="mt-4 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-primary-soft/40 text-sm font-semibold text-primary-deep transition-colors hover:bg-primary-soft/70"
+          >
+            <IconUsers size={16} /> {salio ? 'Dividir o prestar' : 'Alguien me pagó lo que me debía'}
+          </button>
         )}
 
         {convertible && (
