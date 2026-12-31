@@ -55,6 +55,7 @@ export const MIGRACIONES: Record<string, string> = {
   '047': 'Corregir MSI con el banco',
   '048': 'Identificar gastos',
   '049': 'Dividir desde el movimiento',
+  '050': 'Categoría de las compras a meses',
 }
 
 interface Respuesta {
