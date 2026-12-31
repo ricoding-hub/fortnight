@@ -261,7 +261,7 @@ export function PorIdentificar() {
           <div className="flex items-start justify-between gap-3 px-4 pt-3.5">
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-text">¿Los pagaste por varios?</h3>
-              <p className="text-[12px] text-text-secondary">{plural(p.posibles.length, 'cargo que suele dividirse', 'cargos que suelen dividirse')}</p>
+              <p className="text-[12px] text-text-secondary">{plural(p.posibles.length, 'cargo por revisar', 'cargos por revisar')}</p>
             </div>
             <label className="shrink-0 text-[12px] font-semibold text-text-secondary">
               Desde{' '}
@@ -279,7 +279,7 @@ export function PorIdentificar() {
             </label>
           </div>
           <ul className="mt-1 divide-y divide-border">
-            {posiblesVisibles.map(({ mov, motivo }) => (
+            {posiblesVisibles.map(({ mov, motivo, parecido }) => (
               <li key={mov.id} className="flex items-center gap-1.5 py-2 pl-4 pr-3">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-semibold text-text">{nombreComercio(mov.description)}</span>
@@ -287,6 +287,7 @@ export function PorIdentificar() {
                     {formatMXN(Math.abs(Number(mov.amount)))} · {fechaCorta(mov.date)}
                     {motivo === 'antes' && ' · ya lo has dividido'}
                   </span>
+                  {parecido && <span className="block truncate text-xs font-semibold text-primary-deep">Parece «{parecido}» de Préstamos</span>}
                 </span>
                 <button
                   type="button"
@@ -303,7 +304,7 @@ export function PorIdentificar() {
                   onClick={() => repartir(mov, 'salio')}
                   className="min-h-[40px] shrink-0 rounded-full bg-primary-soft px-3.5 text-[13px] font-bold text-primary-deep"
                 >
-                  Dividir
+                  {parecido ? 'Ver' : 'Dividir'}
                 </button>
               </li>
             ))}

@@ -28,7 +28,8 @@ Saber en qué se va el dinero, fase 2: dividir y prestar desde el movimiento.
 - **¿Los pagaste por varios?** en «Por identificar»: restaurantes, viajes y Uber
   desde un monto que se elige ($250 por omisión), y los comercios que ya se
   dividieron. «Sólo mío» deja de preguntar.
-- Si el gasto ya estaba en Préstamos, ofrece ligarlo en vez de repetirlo.
+- Si el gasto ya estaba en Préstamos, la bandeja lo señala primero y ofrece ligarlo
+  en vez de repetirlo.
 - **Alguien me pagó** y **Le pagué**: un depósito o una transferencia abona la
   deuda entre personas y deja de contar como ingreso o gasto.
 - El detalle de un movimiento dice cuál es tu parte, y el de un gasto dividido

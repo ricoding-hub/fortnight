@@ -52,7 +52,7 @@ const TABLAS = {
   comercio_reglas: [], movimiento_enlaces: [], user_config: [],
   split_groups: [grupo('g-1', 'Daniela'), grupo('g-2', 'Viaje a la playa con todos')],
   split_members: [miembro('yo-1', 'g-1', 'Yo', true), miembro('dan', 'g-1', 'Daniela'), miembro('yo-2', 'g-2', 'Yo', true), miembro('beto', 'g-2', 'Beto'), miembro('caro', 'g-2', 'Carolina')],
-  split_expenses: [{ id: 'x-1', group_id: 'g-1', user_id: 'u-1', description: 'Hotel flores', amount: 800, paid_by_member_id: 'yo-1', split_method: 'equal', account_id: null, category_id: null, expense_date: hace(12), created_at: T }],
+  split_expenses: [{ id: 'x-1', group_id: 'g-1', user_id: 'u-1', description: 'Hotel flores', amount: 800, paid_by_member_id: 'yo-1', split_method: 'equal', account_id: null, category_id: null, expense_date: hace(12), created_at: T, split_members: { is_me: true, member_user_id: 'u-1' }, split_expense_shares: [{ member_id: 'dan', amount: 800 }] }],
   split_expense_shares: [{ id: 's-1', expense_id: 'x-1', member_id: 'dan', user_id: 'u-1', amount: 800, weight: null, group_id: 'g-1', created_at: T }],
   loans: [], loan_payments: [], split_settlements: [], split_activity: [], split_invites: [], profiles: [],
 }
@@ -171,7 +171,7 @@ try {
     comprobar(await page.getByRole('button', { name: 'Deshacer' }).isVisible(), 'se puede deshacer')
 
     // El hotel ya estaba en Préstamos: se liga, no se repite.
-    await posibles.getByRole('listitem').filter({ hasText: 'Hotel' }).getByRole('button', { name: 'Dividir' }).click()
+    await posibles.getByRole('listitem').filter({ hasText: 'Parece «Hotel flores»' }).getByRole('button', { name: 'Ver' }).click()
     const ya = page.getByRole('region', { name: 'Ya está en Préstamos' })
     await ya.waitFor({ timeout: 15_000 })
     await page.waitForTimeout(500)

@@ -16,7 +16,8 @@ import {
   type ParPropio,
 } from '@/dominio/comercios'
 import { clasificar } from '@/dominio/movimiento'
-import { posibleDividido } from '@/dominio/sugerencias'
+import { posibleDividido, yaCapturados, type YaCapturado } from '@/dominio/sugerencias'
+import { memberIsMe } from '@/lib/loanFormat'
 import { guardarDescartados, guardarUmbral, leerDescartados, leerUmbral } from '@/lib/dividirPrefs'
 import type { Transaction } from '@/types'
 
@@ -36,6 +37,44 @@ function desdeHaceUnAno(): string {
   const d = new Date()
   d.setFullYear(d.getFullYear() - 1)
   return toKey(d)
+}
+
+function hace(dias: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() - dias)
+  return toKey(d)
+}
+
+/**
+ * Lo que ya capturaste en Préstamos y te deben: gastos que pagaste tú y dinero
+ * que prestaste. Para no preguntar por algo que ya está, sino ofrecer ligarlo.
+ * Es una ayuda: si no se puede leer, la bandeja funciona igual.
+ */
+async function leerCapturados(userId: string): Promise<YaCapturado[]> {
+  const [g, l] = await Promise.all([
+    supabase
+      .from('split_expenses')
+      .select('id, description, amount, expense_date, paid_by_member_id, split_members!paid_by_member_id(is_me, member_user_id), split_expense_shares(member_id, amount)')
+      .gte('expense_date', hace(DIAS_POSIBLES + 3)),
+    supabase.from('loans').select('id, name, notes, amount, loan_date, created_at').eq('direction', 'owed_to_me').gte('created_at', hace(DIAS_POSIBLES + 30)),
+  ])
+  const gastos = ((g.data ?? []) as unknown as {
+    id: string
+    description: string
+    amount: number
+    expense_date: string
+    paid_by_member_id: string
+    split_members: { is_me: boolean; member_user_id: string | null } | null
+    split_expense_shares: { member_id: string; amount: number }[] | null
+  }[]).flatMap((e): YaCapturado[] => {
+    if (!e.split_members || !memberIsMe(e.split_members, userId)) return []
+    const deOtros = (e.split_expense_shares ?? []).filter((s) => s.member_id !== e.paid_by_member_id).reduce((s, x) => s + Number(x.amount), 0)
+    return deOtros > 0 ? [{ tipo: 'gasto', id: e.id, descripcion: e.description, con: '', total: Number(e.amount), deOtros, fecha: e.expense_date }] : []
+  })
+  const prestamos = ((l.data ?? []) as { id: string; name: string; notes: string | null; amount: number; loan_date: string | null; created_at: string }[]).map(
+    (x): YaCapturado => ({ tipo: 'prestamo', id: x.id, descripcion: x.notes || x.name, con: x.name, total: Number(x.amount), deOtros: Number(x.amount), fecha: (x.loan_date ?? x.created_at).slice(0, 10) }),
+  )
+  return [...gastos, ...prestamos]
 }
 
 /** Los dos movimientos vuelven a ser sueltos. No cambia ningún saldo. */
@@ -63,6 +102,7 @@ export function usePorIdentificar() {
   const { data: accounts, loading: cargandoCuentas } = useAccounts()
   const [movs, setMovs] = useState<MovIdentificar[]>([])
   const [reglas, setReglas] = useState<Map<string, string>>(new Map())
+  const [capturados, setCapturados] = useState<YaCapturado[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [channelKey] = useState(() => crypto.randomUUID())
@@ -97,6 +137,7 @@ export function usePorIdentificar() {
     if (r.error && !esTablaFaltante(r.error)) setError(r.error)
     else setError(null)
     setReglas(new Map(((r.data ?? []) as { comercio: string; category_id: string }[]).map((x) => [x.comercio, x.category_id])))
+    setCapturados(await leerCapturados(user.id))
     setMovs(filas)
     setLoading(false)
   }, [user])
@@ -132,18 +173,22 @@ export function usePorIdentificar() {
     [movs, cuentas, enPar, parteDe],
   )
   const posibles = useMemo(() => {
-    const desde = new Date()
-    desde.setDate(desde.getDate() - DIAS_POSIBLES)
-    const limite = toKey(desde)
+    const limite = hace(DIAS_POSIBLES)
+    const ligados = new Set(enlaces.data.map((e) => e.ref))
+    const sueltos = capturados.filter((c) => !ligados.has(c.id))
     const antes = new Set(movs.filter((m) => enlacesDe(m.id).some((e) => e.tipo === 'gasto')).map((m) => claveComercio(m.description)).filter(Boolean))
-    return movs.flatMap((m) => {
+    const lista = movs.flatMap((m): { mov: MovIdentificar; motivo: 'capturado' | 'antes' | 'tipo'; parecido: string | null }[] => {
       if (m.date < limite || descartados.has(m.id) || enPar.has(m.id) || enlacesDe(m.id).length) return []
       const clase = clasificar(m, cuentas.get(m.account_id))
       if (clase !== 'gasto' && !(clase === 'cargo-msi' && Number(m.amount) > 0)) return []
+      const ya = yaCapturados(m, sueltos)[0]
+      if (ya) return [{ mov: m, motivo: 'capturado', parecido: ya.descripcion }]
       const motivo = posibleDividido(m, { umbral, antes })
-      return motivo ? [{ mov: m, motivo }] : []
+      return motivo ? [{ mov: m, motivo, parecido: null }] : []
     })
-  }, [movs, cuentas, enPar, enlacesDe, umbral, descartados])
+    // Lo que ya está en Préstamos, primero: se resuelve con un toque.
+    return lista.sort((a, b) => Number(b.motivo === 'capturado') - Number(a.motivo === 'capturado'))
+  }, [movs, cuentas, enPar, enlacesDe, enlaces.data, capturados, umbral, descartados])
   const historial = useMemo(() => historialDeCategorias(movs), [movs])
   const avance = useMemo(() => {
     let faltan = 0

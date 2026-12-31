@@ -120,7 +120,8 @@ export function DividirMovimiento({ movimiento: m, onClose }: DividirMovimientoP
         r.loading || libre <= 0.005 ? undefined : (
           <div className="flex flex-col gap-2">
             {error && <p role="alert" className="text-xs font-semibold text-debt-ink">• {error}</p>}
-            <Button type="submit" form="form-dividir" loading={enviando}>
+            {/* Si parece que ya estaba en Préstamos, el botón grande no invita a repetirlo. */}
+            <Button type="submit" form="form-dividir" loading={enviando} variant={coincidencias.length && !elegida && !otra && !modoElegido ? 'secondary' : 'primary'}>
               {modo === 'pague' ? `Le pagué ${formatMXN(deOtros)}` : esGrupo ? `Me deben ${formatMXN(deOtros)}` : `Me debe ${formatMXN(deOtros)}`}
             </Button>
           </div>

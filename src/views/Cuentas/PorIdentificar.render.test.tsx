@@ -139,6 +139,22 @@ describe('bandeja «Por identificar»', () => {
     localStorage.clear()
   })
 
+  it('señala primero lo que ya tenías en Préstamos, aunque el comercio no lo parezca', { timeout: 30_000 }, async () => {
+    localStorage.clear()
+    const gasto = (id: string, yo: boolean) => ({
+      id, description: 'Regalo de Ana', amount: 452, expense_date: ayer, paid_by_member_id: 'p', split_members: { is_me: yo, member_user_id: null }, split_expense_shares: [{ member_id: 'p', amount: 226 }, { member_id: 'a', amount: 226 }],
+    })
+    const movs = [mov('m1', 'tar', 900, 'TAQUERIA EL PASO', { category_id: 'com' }), mov('m2', 'tar', 452.18, 'TIENDA EN LINEA', { category_id: 'com' })]
+    await montar(movs, { split_expenses: [gasto('g1', true)] })
+    const filas = within(screen.getByRole('region', { name: 'Posibles divididos' })).getAllByRole('listitem')
+    expect(filas[0].textContent).toMatch(/Tienda en linea.*Parece «Regalo de Ana» de Préstamos.*Ver/)
+    expect(filas[1].textContent).toMatch(/Taqueria/)
+    cleanup()
+    // Si lo pagó otra persona, no es un cargo mío.
+    await montar(movs, { split_expenses: [gasto('g1', false)] })
+    expect(within(screen.getByRole('region', { name: 'Posibles divididos' })).getAllByRole('listitem')).toHaveLength(1)
+  })
+
   it('lo que fue todo de otra persona ya no pide categoría', { timeout: 30_000 }, async () => {
     const enlace = { id: 'e', transaction_id: 'm1', expense_id: null, loan_id: 'l', loan_payment_id: null, settlement_id: null, loans: { name: 'Ana', amount: 500 } }
     await montar([mov('m1', 'deb', -500, 'SPEI ENVIADO ANA'), mov('m2', 'tar', 30, 'OXXO SUR')], { movimiento_enlaces: [enlace] })

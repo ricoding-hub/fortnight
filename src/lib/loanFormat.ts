@@ -47,7 +47,7 @@ export function loanRemaining(loan: Loan, payments: LoanPayment[]): number {
  * Is this member me? A joined member's row has `is_me = false` — only
  * `member_user_id` identifies them, so check the link first.
  */
-export function memberIsMe(m: SplitMember, userId: string | undefined): boolean {
+export function memberIsMe(m: Pick<SplitMember, 'is_me' | 'member_user_id'>, userId: string | undefined): boolean {
   if (!userId) return false
   if (m.member_user_id != null) return m.member_user_id === userId
   return m.is_me
