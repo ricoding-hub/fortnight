@@ -23,7 +23,18 @@ describe('leer un enlace', () => {
       ...nada, id: 'e', transaction_id: 't', expense_id: 'g',
       split_expenses: { description: 'Cena', group_id: 'gr', paid_by_member_id: 'yo', split_expense_shares: [{ member_id: 'yo', amount: '400' }, { member_id: 'a', amount: '300' }, { member_id: 'b', amount: 300.5 }] },
     }
-    expect(leerEnlace(f)).toEqual({ id: 'e', transaction_id: 't', tipo: 'gasto', ref: 'g', monto: 600.5, nombre: 'Cena', grupo_id: 'gr' })
+    expect(leerEnlace(f)).toEqual({ id: 'e', transaction_id: 't', tipo: 'gasto', ref: 'g', monto: 600.5, nombre: 'Cena', grupo_id: 'gr', con: null })
+  })
+  it('con quién: la otra persona en una conexión, el grupo si son más', () => {
+    const f = (miembros: { id: string; name: string; left_at?: string }[]) =>
+      leerEnlace({
+        ...nada, id: 'e', transaction_id: 't', expense_id: 'g',
+        split_expenses: { description: 'Cena', group_id: 'gr', paid_by_member_id: 'yo', split_expense_shares: [], split_groups: { name: 'Viaje', split_members: miembros.map((m) => ({ left_at: null, ...m })) } },
+      })?.con
+    expect(f([{ id: 'yo', name: 'Yo' }, { id: 'a', name: 'Ana' }])).toBe('Ana')
+    expect(f([{ id: 'yo', name: 'Yo' }, { id: 'a', name: 'Ana' }, { id: 'b', name: 'Beto' }])).toBe('Viaje')
+    expect(f([{ id: 'yo', name: 'Yo' }, { id: 'a', name: 'Ana' }, { id: 'b', name: 'Beto', left_at: '2026-01-01' }])).toBe('Ana')
+    expect(f([{ id: 'yo', name: 'Beto' }, { id: 'a', name: 'Yo' }])).toBe('Tu contacto')
   })
   it('préstamo, abono y liquidación', () => {
     expect(leerEnlace({ ...nada, id: 'e', transaction_id: 't', loan_id: 'l', loans: { name: 'Ana', amount: '750' } })).toMatchObject({ tipo: 'prestamo', monto: 750, nombre: 'Ana' })

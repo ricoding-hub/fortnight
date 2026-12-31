@@ -131,6 +131,41 @@ export function createCuentasTour(onDone: () => void): Driver {
   )
 }
 
+export function createGastosTour(onDone: () => void): Driver {
+  return makeDriver(
+    [
+      {
+        element: '#tour-gastos-grafica',
+        popover: {
+          title: 'En qué se va tu dinero',
+          description: 'Cada barra es un mes. Tócala para verlo; la línea punteada es tu promedio.',
+          side: 'bottom',
+          align: 'center',
+        },
+      },
+      {
+        element: '#tour-gastos-cifra',
+        popover: {
+          title: 'Me toca o Pagué',
+          description: '«Me toca» descuenta lo que otros te deben de lo que dividiste. «Pagué» es todo lo que salió de tus cuentas.',
+          side: 'bottom',
+          align: 'center',
+        },
+      },
+      {
+        element: '#tour-gastos-categorias',
+        popover: {
+          title: 'Todo se toca',
+          description: 'Una categoría o un comercio filtra lo demás, hasta llegar a cada movimiento.',
+          side: 'top',
+          align: 'center',
+        },
+      },
+    ],
+    onDone,
+  )
+}
+
 export function createPlanTour(onDone: () => void): Driver {
   return makeDriver(
     [

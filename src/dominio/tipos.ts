@@ -25,4 +25,6 @@ export interface Installment {
   month_status?: Record<string, unknown> | null
   /** Meses que se recorre la primera mensualidad (promos «empieza a pagar en…»). */
   billing_offset?: number | null
+  /** En qué fue la compra (migración 050). null: se usa la de su cargo. */
+  category_id?: string | null
 }

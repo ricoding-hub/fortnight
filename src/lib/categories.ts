@@ -29,7 +29,10 @@ import {
   IconCategory,
   type Icon,
 } from '@tabler/icons-react'
+import { categoriaSugerida, CATEGORIAS_SUGERIDAS, COLORES_CATEGORIA, nombreComparable } from '@/dominio/categorias'
 import type { Category, CategoryKind } from '@/types'
+
+export { CATEGORIAS_SUGERIDAS, COLORES_CATEGORIA }
 
 // Seeded categories carry no icon in the DB, so map by name. A category the
 // user renames or adds later falls back to the generic icon.
@@ -75,25 +78,9 @@ export const ICONOS_CATEGORIA: Record<string, Icon> = {
   regalo: IconGift,
 }
 
-/** Colores que se distinguen entre sí y del texto; ≥ 3:1 sobre blanco. */
-export const COLORES_CATEGORIA = ['#2A4BFF', '#6F4FE0', '#C2417C', '#C4532D', '#9A6B00', '#1F8F58', '#0E7C86', '#5A5F73'] as const
-
-/**
- * Las que más faltan al leer un estado de cuenta. Se ofrecen, no se crean solas.
- * `padre`: el nombre de la categoría de la que cuelgan, si existe.
- */
-export const CATEGORIAS_SUGERIDAS: readonly { name: string; kind: CategoryKind; icon: string; color: string; padre?: string }[] = [
-  { name: 'Restaurantes', kind: 'variable', icon: 'restaurante', color: '#C4532D', padre: 'Comida' },
-  { name: 'Viajes', kind: 'variable', icon: 'viaje', color: '#0E7C86' },
-  { name: 'Compras', kind: 'variable', icon: 'compras', color: '#C2417C' },
-  { name: 'Intereses y comisiones', kind: 'variable', icon: 'recibo', color: '#5A5F73' },
-]
-
-const sinAcentos = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
-
 /** ¿Son el mismo nombre? Sin mayúsculas ni acentos. */
 export function mismoNombre(a: string, b: string): boolean {
-  return sinAcentos(a) === sinAcentos(b)
+  return nombreComparable(a) === nombreComparable(b)
 }
 
 /** Las sugeridas que todavía no tienes. */
@@ -130,10 +117,33 @@ export const KIND_ORDER: CategoryKind[] = ['income', 'fixed', 'variable']
 
 export function categoryIcon(category: Category | null | undefined): Icon {
   if (!category) return IconCategory
-  return (category.icon ? ICONOS_CATEGORIA[category.icon] : undefined) ?? ICON_BY_NAME[category.name] ?? IconCategory
+  // Una sugerida que se creó sin ícono (desde Claude, antes de v1.27) lo toma de su nombre.
+  const clave = category.icon ?? categoriaSugerida(category.name)?.icon
+  return (clave ? ICONOS_CATEGORIA[clave] : undefined) ?? ICON_BY_NAME[category.name] ?? IconCategory
 }
 
 export function categoryColor(category: Category | null | undefined): string {
   if (!category) return '#6b6375'
-  return category.color ?? COLOR_BY_KIND[category.kind]
+  return category.color ?? categoriaSugerida(category.name)?.color ?? COLOR_BY_KIND[category.kind]
+}
+
+/** Lo que no cabe en la gráfica con color propio. */
+export const COLOR_OTRAS = '#A9ACBC'
+export const COLOR_SIN_CATEGORIA = '#6B7194'
+
+/**
+ * El color de cada categoría en una gráfica. El suyo si lo tiene; si no, o si ya
+ * lo usa otra de las que se ven, el siguiente libre de la paleta. Se recorre en
+ * orden de nombre y no de tamaño: cambiar de mes o de filtro no repinta nada.
+ */
+export function coloresDeGrafica(visibles: readonly Pick<Category, 'id' | 'name' | 'color'>[]): Map<string, string> {
+  const usados = new Set<string>()
+  const mapa = new Map<string, string>()
+  for (const c of [...visibles].sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id.localeCompare(b.id))) {
+    const propio = c.color ?? categoriaSugerida(c.name)?.color
+    const color = propio && !usados.has(propio) ? propio : (COLORES_CATEGORIA.find((x) => !usados.has(x)) ?? COLOR_OTRAS)
+    usados.add(color)
+    mapa.set(c.id, color)
+  }
+  return mapa
 }

@@ -31,6 +31,7 @@ import { Profile } from '@/views/Profile'
 import { AcercaDe } from '@/views/AcercaDe'
 import { Notificaciones } from '@/views/Notificaciones'
 import { PlanLayout } from '@/views/Plan'
+import { Gastos } from '@/views/Plan/Gastos'
 import { Presupuesto } from '@/views/Plan/Presupuesto'
 import { Objetivos } from '@/views/Plan/Objetivos'
 import { Proyeccion } from '@/views/Plan/Proyeccion'
@@ -142,7 +143,8 @@ export default function App() {
               element={<Navigate to="/cuentas/movimientos" replace />}
             />
             <Route path="/plan" element={<PlanLayout />}>
-              <Route index element={<Navigate to="proyeccion" replace />} />
+              <Route index element={<Navigate to="gastos" replace />} />
+              <Route path="gastos" element={<Gastos />} />
               <Route path="presupuesto" element={<Presupuesto />} />
               <Route path="objetivos" element={<Objetivos />} />
               <Route path="proyeccion" element={<Proyeccion />} />

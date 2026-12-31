@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import type { Driver } from 'driver.js'
 import { useUiStore } from '@/store/uiStore'
-import { createResumenTour, createCuentasTour, createPlanTour } from '@/lib/tour'
+import { createResumenTour, createCuentasTour, createGastosTour, createPlanTour } from '@/lib/tour'
 
 export function AppTour() {
   const tourOpen = useUiStore((s) => s.tourOpen)
@@ -25,6 +25,7 @@ export function AppTour() {
     const pathname = location.pathname
     const tourFn =
       pathname.startsWith('/cuentas') ? createCuentasTour :
+      pathname.startsWith('/plan/gastos') ? createGastosTour :
       pathname.startsWith('/plan')    ? createPlanTour :
       createResumenTour
 

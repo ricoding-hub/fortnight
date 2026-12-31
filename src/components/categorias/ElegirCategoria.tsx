@@ -16,8 +16,8 @@ interface ElegirCategoriaProps {
   comercio: string | null
   onElegir: (c: Category, recordar: boolean) => void
   onNueva: (recordar: boolean) => void
-  /** «Fue entre mis cuentas»: ni gasto ni ingreso. */
-  onPropio: () => void
+  /** «Fue entre mis cuentas»: ni gasto ni ingreso. Ausente en una compra a meses. */
+  onPropio?: () => void
   onClose: () => void
 }
 
@@ -72,14 +72,16 @@ export function ElegirCategoria({ titulo, detalle, categorias, sentido, sugerida
           </span>
         </label>
       )}
-      <button
-        type="button"
-        onClick={onPropio}
-        className="mt-2 flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-border px-3.5 text-left text-[13px] font-semibold text-text transition-colors hover:bg-bg-secondary"
-      >
-        <IconArrowsLeftRight size={16} className="shrink-0 text-text-secondary" />
-        Fue entre mis cuentas, no cuenta
-      </button>
+      {onPropio && (
+        <button
+          type="button"
+          onClick={onPropio}
+          className="mt-2 flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-border px-3.5 text-left text-[13px] font-semibold text-text transition-colors hover:bg-bg-secondary"
+        >
+          <IconArrowsLeftRight size={16} className="shrink-0 text-text-secondary" />
+          Fue entre mis cuentas, no cuenta
+        </button>
+      )}
     </Modal>
   )
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { entradaGastos, resumenDeGastos, textoGastos } from './herramientas/gastos'
 import { clasificarMovimientos, entradaClasificar, listarPorIdentificar } from './herramientas/identificar'
 
 type Fila = Record<string, unknown>
@@ -34,6 +35,12 @@ function base(tablas: Record<string, Fila[]>, o: { sinTabla?: string[]; rpc?: (n
       const q: Record<string, unknown> = {
         select: () => q,
         order: () => q,
+        // Sólo la usa el reporte: los cargos a meses se piden sin límite de fecha.
+        or: (c: string) => {
+          const desde = /date\.gte\.(\d{4}-\d{2}-\d{2})/.exec(c)?.[1] ?? ''
+          filtros.push((f) => String(f.date) >= desde || f.type === 'installment')
+          return q
+        },
         neq: (c: string, v: unknown) => (filtros.push((f) => f[c] !== v), q),
         gte: (c: string, v: string) => (filtros.push((f) => String(f[c]) >= v), q),
         lte: (c: string, v: string) => (filtros.push((f) => String(f[c]) <= v), q),
@@ -104,6 +111,8 @@ describe('clasificar_movimientos', () => {
     expect(b.escrituras).toEqual([])
     const r = await clasificarMovimientos(b.sb, 'u-1', clas({ ...pedido, crear_categorias: true }))
     expect(r).toMatchObject({ clasificados: 2, categorias_creadas: ['Viajes'] })
+    // Una sugerida nace completa, como si se creara en la app.
+    expect(b.escrituras.find((x) => x.tabla === 'categories')?.valor).toMatchObject({ name: 'Viajes', icon: 'viaje', kind: 'variable' })
   })
   it('no toca transferencias ni ids ajenos, y lo dice', async () => {
     const r = await clasificarMovimientos(base(datos()).sb, 'u-1', clas({ asignaciones: [{ movimiento_ids: [ID(7), ID(99)], categoria: 'Comida' }] }))
@@ -122,5 +131,41 @@ describe('clasificar_movimientos', () => {
     expect(vistos).toEqual([['unir_transferencia', { p_salida: ID(4), p_entrada: ID(5) }]])
     const mal = base(datos(), { rpc: () => ({ data: null, error: { code: '22023', message: 'transferencia_invalida' } }) })
     await expect(clasificarMovimientos(mal.sb, 'u-1', clas({ unir: [{ salida: ID(4), entrada: ID(3) }] }))).rejects.toThrow(/mismo monto/)
+  })
+})
+
+describe('resumen_de_gastos', () => {
+  const tablas = () => ({
+    ...datos(),
+    accounts: [{ id: 'deb', name: 'Débito', type: 'debit' }, { id: 'tar', name: 'Tarjeta', type: 'credit', cut_day: 5, payment_due_day: 25, payment_grace_days: null }],
+    installments: [{ id: 'p1', name: 'Tele', account_id: 'tar', total_amount: 3000, monthly_amount: 1000, months_total: 3, months_paid: 0, start_date: '2026-10-10', created_at: '2026-10-10T18:00:00Z', month_status: { _v: 2 }, billing_offset: 0, category_id: null }],
+    movimiento_enlaces: [{ id: 'e', transaction_id: ID(3), expense_id: null, loan_id: 'l', loan_payment_id: null, settlement_id: null, loans: { name: 'Ana', amount: 400 } }],
+    transactions: [...datos().transactions, mov(8, 'deb', -650, null, { type: 'adjustment' }), mov(9, 'tar', 70, 'OXXO', { date: '2026-11-02', category_id: 'com' })],
+  })
+  const pedir = (x: unknown, t = tablas()) => resumenDeGastos(base(t as never).sb, '2026-12-23', entradaGastos.parse(x))
+
+  it('el mes en curso: lo que toca, sin pagos ni ajustes, y la mensualidad del corte', async () => {
+    const r = await pedir({})
+    // 30 + 45 + (900 − 400) + 80 + 1,000 de la tele.
+    expect(r).toMatchObject({ desde: '2026-12-01', hasta: '2026-12-31', cifra: 'me_toca', total: 1655 })
+    expect(r.por_categoria.reduce((s, c) => s + c.total, 0)).toBe(r.total)
+    expect(r.por_mes.at(-1)).toEqual({ mes: '2026-12', total: 1655 })
+    expect(r.por_mes.at(-2)).toEqual({ mes: '2026-11', total: 1070 })
+    expect(r.promedio_mensual).toBe(1070)
+    expect(r.sin_detalle).toEqual([{ cuenta: 'Débito', monto: 650, movimientos_con_detalle: 2 }])
+    expect(textoGastos(r)).toMatch(/Te toca \$1,655\.00.*[\s\S]*Sin detalle, fuera del total: Débito/)
+  })
+  it('otro mes, lo pagado, una categoría y las compras a meses completas', async () => {
+    expect((await pedir({ cifra: 'pague' })).total).toBe(2055)
+    expect((await pedir({ mes: '2026-11', categoria: 'comida' })).total).toBe(70)
+    expect((await pedir({ categoria: 'Sin categoría' })).por_categoria.map((c) => c.nombre)).toEqual(['Sin categoría'])
+    expect((await pedir({ compras_a_meses: 'completa' })).total).toBe(655)
+    expect((await pedir({ desde: '2026-10-01', hasta: '2026-10-31', compras_a_meses: 'completa' })).total).toBe(3000)
+  })
+  it('explica un pedido que no se puede', async () => {
+    await expect(pedir({ mes: '2026-11', desde: '2026-10-01', hasta: '2026-10-31' })).rejects.toThrow(/no los dos/)
+    await expect(pedir({ desde: '2026-10-01' })).rejects.toThrow(/juntos/)
+    await expect(pedir({ mes: '2027-03' })).rejects.toThrow(/todavía no empieza/)
+    await expect(pedir({ categoria: 'Nada' })).rejects.toThrow(/No existe la categoría/)
   })
 })
