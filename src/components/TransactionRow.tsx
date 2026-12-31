@@ -4,7 +4,7 @@ import { IconAdjustmentsHorizontal, IconCalendarEvent, IconCreditCardPay, IconSp
 import { useToast } from '@/hooks/useToast'
 import { categoryIcon, categoryColor } from '@/lib/categories'
 import { formatMXN } from '@/lib/format'
-import { clasificar, efectoEnPatrimonio } from '@/lib/movimiento'
+import { clasificar, efectoEnPatrimonio, tituloDePago } from '@/lib/movimiento'
 import type { Account, Category, Transaction } from '@/types'
 
 interface TransactionRowProps {
@@ -63,7 +63,7 @@ export function TransactionRow({
 
   async function handleDelete() {
     const pregunta = transaction.transfer_id
-      ? '¿Eliminar este pago? Se borra de la tarjeta y de la cuenta de la que salió.'
+      ? '¿Eliminar este pago? Se borra de las dos cuentas.'
       : '¿Eliminar este movimiento?'
     if (!window.confirm(pregunta)) {
       setOffset(0)
@@ -88,7 +88,7 @@ export function TransactionRow({
   const title = isAdjustment
     ? 'Ajuste de saldo'
     : esPago
-      ? 'Pago de tarjeta'
+      ? tituloDePago(clase, transaction.description)
       : clase === 'cargo-msi'
         ? 'Compra a meses'
         : clase === 'reembolso'

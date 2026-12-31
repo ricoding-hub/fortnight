@@ -152,9 +152,20 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.25.0"
+            date="24 dic 2026"
+            current
+            notes={[
+              '"Por identificar" agrupa por comercio lo que no tiene categoría. Aceptas la sugerencia con un toque y se recuerda para lo que llegue',
+              'Puedes crear tus propias categorías, con color e ícono. Restaurantes puede ser parte de Comida',
+              'Pagar tu tarjeta desde débito ya no se cuenta como otro gasto: une los dos movimientos y tus saldos no cambian',
+              'Movimientos tiene búsqueda y un filtro para ver lo que está sin categoría',
+              'Desde Claude puedes importar capturas y movimientos sueltos, y pedirle que clasifique tus gastos',
+            ]}
+          />
+          <VersionRow
             version="1.24.2"
             date="23 dic 2026"
-            current
             notes={['Tus conversaciones abiertas con Claude ya no fallan cuando Fortnight se actualiza']}
           />
           <VersionRow

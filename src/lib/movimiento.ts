@@ -1,47 +1,14 @@
+import { clasificar, type ClaseMovimiento } from '@/dominio/movimiento'
 import type { Account, Category, Transaction } from '@/types'
 
-/**
- * Qué es un movimiento, según su tipo y la cuenta en la que está.
- *
- * El signo solo no alcanza: en débito, negativo es un gasto; en una tarjeta,
- * negativo es un pago (o un reembolso) y positivo es una compra. Hasta v1.16
- * varias pantallas sumaban por signo crudo, y una compra con tarjeta contaba
- * como ingreso y un pago como gasto. Toda la app decide aquí.
- */
-export type ClaseMovimiento =
-  | 'ingreso'
-  | 'gasto'
-  | 'reembolso'
-  | 'pago-tarjeta'
-  | 'transferencia'
-  | 'ajuste'
-  | 'cargo-msi'
+// La regla vive en src/dominio: la usa también el servidor MCP.
+export { clasificar, type ClaseMovimiento }
 
 type Mov = Pick<Transaction, 'amount' | 'type'> & { transfer_id?: string | null }
 
 const num = (v: unknown) => {
   const n = Number(v)
   return Number.isFinite(n) ? n : 0
-}
-
-export function clasificar(
-  tx: Mov,
-  cuenta?: Pick<Account, 'type'> | null,
-  categoria?: Pick<Category, 'kind'> | null,
-): ClaseMovimiento {
-  if (tx.type === 'adjustment') return 'ajuste'
-  if (tx.type === 'installment') return 'cargo-msi'
-  const credito = cuenta?.type === 'credit'
-  if (tx.type === 'transfer') return credito ? 'pago-tarjeta' : 'transferencia'
-  const monto = num(tx.amount)
-  if (credito) {
-    if (monto > 0) return 'gasto'
-    // Antes, la única forma de pagar la tarjeta era un «Ingreso» con categoría
-    // de ingreso (Salario, Vales…). Eso, o sin categoría, es un pago. Con una
-    // categoría de gasto es una devolución de una compra.
-    return !categoria || categoria.kind === 'income' ? 'pago-tarjeta' : 'reembolso'
-  }
-  return monto < 0 ? 'gasto' : 'ingreso'
 }
 
 /** Cuánto cambia tu patrimonio con este movimiento (una deuda que sube lo baja). */
@@ -122,7 +89,15 @@ export const ETIQUETA_CLASE: Record<ClaseMovimiento, string> = {
   gasto: 'Gasto',
   reembolso: 'Reembolso',
   'pago-tarjeta': 'Pago de tarjeta',
-  transferencia: 'Pago de tarjeta',
+  transferencia: 'Entre tus cuentas',
   ajuste: 'Ajuste de saldo',
   'cargo-msi': 'Compra a meses',
+}
+
+/**
+ * El título de un movimiento entre cuentas propias. La mitad de débito de un
+ * pago hecho en la app dice «Pago a …»; lo demás es dinero que cambió de cuenta.
+ */
+export function tituloDePago(clase: ClaseMovimiento, descripcion?: string | null): string {
+  return clase === 'transferencia' && !/^pago a /i.test(descripcion ?? '') ? 'Entre tus cuentas' : 'Pago de tarjeta'
 }

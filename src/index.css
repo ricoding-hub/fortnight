@@ -463,3 +463,11 @@ a:focus-visible {
   border-radius: inherit;
   box-shadow: 0 0 0 3px rgba(42, 75, 255, 0.3);
 }
+
+/* Con una hoja abierta los avisos suben: abajo tapaban sus opciones y botones. */
+@media (max-width: 1023px) {
+  body:has([role='dialog'][aria-modal='true']) .avisos {
+    bottom: auto;
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+  }
+}

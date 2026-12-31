@@ -366,3 +366,128 @@ describe('listar propuestas', () => {
     ])
   })
 })
+
+describe('movimientos sueltos (parcial)', () => {
+  const sueltos = [
+    { fecha: '2026-12-10', descripcion: 'TAQUERIA EL PASO', monto: 240, naturaleza: 'compra' as const },
+    { fecha: '2026-12-12', descripcion: 'TIENDA EN LINEA', monto: 900, naturaleza: 'compra_msi' as const },
+  ]
+  const e = entrada({ parcial: true, resumen: { fecha_corte: '2026-12-14' } as never, movimientos: sueltos })
+  const ctx = contexto({ cuenta: tarjeta({ balance: 5000 }) })
+
+  it('no inventa un estado de cuenta, ni ciclo, y conserva tu saldo', () => {
+    const p = armarPropuesta(e, ctx, 'p1', 'v')
+    expect(p.estado).toBeNull()
+    expect(p.ciclo_sugerido).toBeNull()
+    expect(p.resumen!.conteo.nuevos).toBe(2)
+    expect(p.resumen!.saldo).toMatchObject({ actual: 5000, ajuste: -1140, hoy_despues: 5000 })
+    const ops = armarOperaciones(p, { propuesta_id: 'p1' }, { filasContraparte: [] })
+    expect(ops.estado).toBeUndefined()
+    expect(ops.cuenta).toBeUndefined()
+    // Aunque se pida: sin un corte real no hay ciclo que corregir.
+    expect(armarOperaciones(p, { propuesta_id: 'p1', corregir_ciclo: true }, { filasContraparte: [] }).cuenta).toBeUndefined()
+  })
+
+  it('si la captura trae el saldo del banco, ése manda', () => {
+    const conSaldo = entrada({ parcial: true, resumen: { fecha_corte: '2026-12-14', saldo_total: 6500 }, movimientos: sueltos })
+    expect(armarPropuesta(conSaldo, ctx, 'p1', 'v').resumen!.saldo).toMatchObject({ ajuste: 360, hoy_despues: 6500 })
+  })
+
+  it('el estado que llega después no duplica nada, aunque el banco lo escriba distinto', () => {
+    const p = armarPropuesta(e, ctx, 'p1', 'v')
+    const despues = aplicar(p, armarOperaciones(p, { propuesta_id: 'p1' }, { filasContraparte: [] }), ctx)
+    const estado = entrada({
+      resumen: { fecha_corte: '2027-01-06', fecha_limite: '2027-01-26', periodo_inicio: '2026-12-07', saldo_total: 5300 },
+      movimientos: [
+        { fecha: '2026-12-10', fecha_cargo: '2026-12-11', descripcion: 'MERPAGO*TAQUERIA PASO', monto: 240, naturaleza: 'compra' },
+        { fecha: '2026-12-12', descripcion: 'TIENDA EN LINEA A 3 MSI', monto: 900, naturaleza: 'compra_msi' },
+        { fecha: '2026-12-20', descripcion: 'CAFE CENTRAL', monto: 60, naturaleza: 'compra' },
+      ],
+      msi: [{ descripcion: 'TIENDA EN LINEA', fecha_compra: '2026-12-12', monto_original: 900, meses: 3, mensualidad: 300, mensualidad_actual: 1, saldo_tras_corte: 600, linea_compra: 1 }],
+    })
+    const r = armarPropuesta(estado, despues, 'p2', 'v')
+    expect(r.resumen!.conteo).toMatchObject({ nuevos: 1, coinciden: 2, posibles_duplicados: 0 })
+    // La compra que entró suelta se vuelve el cargo del plan: no se cobra dos veces.
+    const ops = armarOperaciones(r, { propuesta_id: 'p2' }, { filasContraparte: [] })
+    expect(ops.adoptar).toHaveLength(1)
+    expect(ops.insertar).toHaveLength(1)
+  })
+
+  it('un estado completo sigue exigiendo el saldo, y lo parcial no acepta MSI', () => {
+    const sinSaldo = entrada({ resumen: { fecha_corte: '2026-12-06' } as never, movimientos: [] })
+    expect(() => validarEntrada(sinSaldo, 'credit', '2026-12-20')).toThrow(/saldo_total/)
+    const conMsi = { ...e, msi: [{ descripcion: 'X', fecha_compra: '2026-12-01', monto_original: 300, meses: 3, mensualidad: 100, mensualidad_actual: 1, saldo_tras_corte: 200 }] }
+    expect(() => validarEntrada(conMsi, 'credit', '2026-12-20')).toThrow(/parcial/)
+    expect(() => validarEntrada(e, 'credit', '2026-12-20')).not.toThrow()
+  })
+})
+
+describe('tus reglas de comercios al importar', () => {
+  const categorias = [...CATS, { id: 'cat-social', nombre: 'Social', tipo: 'variable' as const }]
+  const e = entrada({
+    movimientos: [
+      { fecha: '2026-11-08', descripcion: 'OXXO NORTE', monto: 50, naturaleza: 'compra', categoria: 'Comida' },
+      { fecha: '2026-11-09', descripcion: 'FERRETERIA CENTRO', monto: 80, naturaleza: 'compra' },
+    ],
+  })
+  it('lo que elegiste gana sobre lo que supuso la IA, y dice cuántos quedan por identificar', () => {
+    const p = armarPropuesta(e, contexto({ categorias, reglas: new Map([['oxxo', 'cat-social']]) }), 'p', 'v')
+    expect(p.renglones.map((r) => r.categoria_id)).toEqual(['cat-social', null])
+    expect(p.resumen!.categorias).toEqual({ por_regla: 1, sin_categoria: 1 })
+  })
+  it('sin regla queda la de la IA; una regla de una categoría que ya no existe no cuenta', () => {
+    const p = armarPropuesta(e, contexto({ categorias, reglas: new Map([['oxxo', 'borrada']]) }), 'p', 'v')
+    expect(p.renglones[0].categoria_id).toBe('cat-comida')
+  })
+})
+
+describe('la otra mitad ya está en otra cuenta', () => {
+  const OTRA = '0c0c0c0c-0000-4000-8000-000000000003'
+  const suelto = (id: string, account_id: string, date: string, amount: number) => ({ ...fila(id, date, amount, 'SU PAGO'), account_id, category_id: null })
+  // Un estado de débito con pagos a DOS tarjetas distintas y una compra.
+  const e = entrada({
+    resumen: { fecha_corte: '2026-11-30', saldo_total: 1000 },
+    movimientos: [
+      { fecha: '2026-11-13', descripcion: 'PAGO TARJETA UNO', monto: 1500, naturaleza: 'pago' },
+      { fecha: '2026-11-15', descripcion: 'PAGO TARJETA DOS', monto: 700, naturaleza: 'pago' },
+      { fecha: '2026-11-16', descripcion: 'PAGO OTRA TARJETA', monto: 333, naturaleza: 'pago' },
+      { fecha: '2026-11-18', descripcion: 'FERRETERIA', monto: 80, naturaleza: 'cargo' },
+    ],
+  })
+  const ctx = contexto({
+    cuenta: { id: DEBITO, name: 'Débito', type: 'debit', balance: 5000 },
+    otrasCuentas: [{ id: TARJETA, name: 'Tarjeta uno', type: 'credit' }, { id: OTRA, name: 'Tarjeta dos', type: 'credit' }],
+    sueltos: [suelto('u', TARJETA, '2026-11-14', -1500), suelto('d', OTRA, '2026-11-15', -700)],
+  })
+  const plan = armarPropuesta(e, ctx, 'p1', 'v')
+
+  it('encuentra cada pago en su tarjeta', () => {
+    expect(plan.resumen!.entre_cuentas).toEqual([
+      expect.objectContaining({ i: 0, cuenta: 'Tarjeta uno', monto: 1500, dudoso: false }),
+      expect.objectContaining({ i: 1, cuenta: 'Tarjeta dos', monto: 700, dudoso: false }),
+    ])
+  })
+
+  it('al confirmar los une; un pago sin tarjeta conocida tampoco cuenta como gasto', () => {
+    const ops = armarOperaciones(plan, { propuesta_id: 'p1' }, { filasContraparte: [] })
+    expect(ops.transferir).toEqual([{ id: 'u', transfer: 't0' }, { id: 'd', transfer: 't1' }])
+    expect(ops.insertar.map((r) => [r.tipo, r.transfer ?? null])).toEqual([['transfer', 't0'], ['transfer', 't1'], ['transfer', 't2'], ['transaction', null]])
+    // Sólo se escribe en la cuenta del estado: la otra mitad ya estaba.
+    expect(new Set(ops.insertar.map((r) => r.cuenta))).toEqual(new Set([DEBITO]))
+  })
+
+  it('se puede no unir, y lo dudoso nunca se une solo', () => {
+    expect(armarOperaciones(plan, { propuesta_id: 'p1', unir_entre_cuentas: false }, { filasContraparte: [] }).transferir).toEqual([])
+    const dos = armarPropuesta(e, { ...ctx, sueltos: [...ctx.sueltos!, suelto('u2', OTRA, '2026-11-14', -1500)] }, 'p2', 'v')
+    expect(dos.resumen!.entre_cuentas[0].dudoso).toBe(true)
+    expect(armarOperaciones(dos, { propuesta_id: 'p2' }, { filasContraparte: [] }).transferir.map((t) => t.id)).toEqual(['d'])
+  })
+
+  it('un traspaso a una cuenta que ya está al día se registra sin moverla', () => {
+    const t = entrada({ movimientos: [{ fecha: '2026-11-20', descripcion: 'A mi ahorro', monto: 400, naturaleza: 'transferencia_propia' }] })
+    const p = armarPropuesta(t, contexto({ cuenta: { id: DEBITO, name: 'Débito', type: 'debit', balance: 5000 } }), 'p', 'v')
+    expect(() => armarOperaciones(p, { propuesta_id: 'p' }, { filasContraparte: [] })).toThrow(/transferencias_sin_destino/)
+    const ops = armarOperaciones(p, { propuesta_id: 'p', transferencias_sin_destino: true }, { filasContraparte: [] })
+    expect(ops.insertar).toEqual([expect.objectContaining({ cuenta: DEBITO, monto: -400, tipo: 'transfer' })])
+  })
+})

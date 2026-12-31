@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { IconArrowsLeftRight } from '@tabler/icons-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { IconArrowsLeftRight, IconChevronRight, IconSearch, IconTags } from '@tabler/icons-react'
 import { useTransactions } from '@/hooks/useTransactions'
 import { useAccounts } from '@/hooks/useAccounts'
 import { useCategories } from '@/hooks/useCategories'
+import { useConteoPorIdentificar } from '@/hooks/usePorIdentificar'
 import { TransactionRow } from '@/components/TransactionRow'
 import { TransactionDetailModal } from '@/components/TransactionDetailModal'
 import { TransactionEditModal } from '@/components/TransactionEditModal'
@@ -14,6 +15,7 @@ import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { formatDateGroupMX } from '@/lib/format'
 import { toKey } from '@/lib/calendar'
+import { coincide, construirTexto } from '@/lib/movementSearch'
 import type { Transaction } from '@/types'
 
 /** Splits a date-desc transaction list into consecutive same-date groups. */
@@ -35,11 +37,14 @@ function isoDaysAgo(days: number): string {
 }
 
 const DEFAULT_FROM = isoDaysAgo(30)
+/** Valor del filtro para «Sin categoría» (no es un id). */
+const SIN_CATEGORIA = 'sin'
 
 export function Movimientos() {
   const [searchParams] = useSearchParams()
   const [account, setAccount] = useState(() => searchParams.get('account') ?? '')
   const [category, setCategory] = useState('')
+  const [busqueda, setBusqueda] = useState('')
   // Default window is the last 30 days — the user can widen it via the date
   // pickers or clear filters to load everything.
   const [from, setFrom] = useState(DEFAULT_FROM)
@@ -55,7 +60,8 @@ export function Movimientos() {
     update,
   } = useTransactions({
     accountId: account || undefined,
-    categoryId: category || undefined,
+    categoryId: category && category !== SIN_CATEGORIA ? category : undefined,
+    sinCategoria: category === SIN_CATEGORIA,
     dateFrom: from || undefined,
     dateTo: to || undefined,
   })
@@ -71,16 +77,31 @@ export function Movimientos() {
     () => new Map(categories.map((c) => [c.id, c])),
     [categories],
   )
-  const groups = useMemo(() => groupByDate(transactions), [transactions])
+  const porIdentificar = useConteoPorIdentificar(accounts)
+  const visibles = useMemo(() => {
+    if (!busqueda.trim()) return transactions
+    return transactions.filter((t) =>
+      coincide(
+        construirTexto(
+          [t.description, accountById.get(t.account_id)?.name, t.category_id ? categoryById.get(t.category_id)?.name : 'sin categoria'],
+          [Number(t.amount)],
+          [t.date],
+        ),
+        busqueda,
+      ),
+    )
+  }, [transactions, busqueda, accountById, categoryById])
+  const groups = useMemo(() => groupByDate(visibles), [visibles])
 
   // "Custom" means the user has narrowed beyond the default 30-day floor.
   const isDefaultWindow = from === DEFAULT_FROM && !to
-  const hasNonDateFilters = Boolean(account || category)
+  const hasNonDateFilters = Boolean(account || category || busqueda.trim())
   const hasFilters = hasNonDateFilters || !isDefaultWindow
 
   function clearFilters() {
     setAccount('')
     setCategory('')
+    setBusqueda('')
     setFrom(DEFAULT_FROM)
     setTo('')
   }
@@ -102,8 +123,30 @@ export function Movimientos() {
         </div>
       )}
 
+      {porIdentificar > 0 && (
+        <Link
+          to="/cuentas/identificar"
+          className="mx-4 mt-2 flex min-h-[44px] items-center gap-2.5 rounded-xl bg-primary-tint px-3.5 text-[13px] font-semibold text-primary-deep"
+        >
+          <IconTags size={16} className="shrink-0" />
+          <span className="min-w-0 flex-1">{porIdentificar === 1 ? '1 movimiento' : `${porIdentificar} movimientos`} por identificar</span>
+          <IconChevronRight size={16} className="shrink-0" />
+        </Link>
+      )}
+
       {/* Filters */}
       <div className="flex flex-col gap-2 px-4 pb-2 pt-2">
+        <div className="relative">
+          <IconSearch size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" />
+          <Input
+            type="search"
+            aria-label="Buscar movimientos"
+            placeholder="Buscar comercio, monto o cuenta"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="w-full pl-10"
+          />
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <Select
             aria-label="Filtrar por cuenta"
@@ -123,6 +166,7 @@ export function Movimientos() {
             onChange={(e) => setCategory(e.target.value)}
           >
             <option value="">Todas las categorías</option>
+            <option value={SIN_CATEGORIA}>Sin categoría</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

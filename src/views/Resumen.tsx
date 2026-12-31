@@ -5,6 +5,7 @@ import {
   IconBell,
   IconCalendarEvent,
   IconDatabase,
+  IconTags,
   IconFlame,
   IconInfoCircle,
   IconRocket,
@@ -21,6 +22,7 @@ import { useProfile } from '@/hooks/useProfile'
 import { useSplitGroups } from '@/hooks/useSplitGroups'
 import { useTransactions } from '@/hooks/useTransactions'
 import { useCategories } from '@/hooks/useCategories'
+import { useConteoPorIdentificar } from '@/hooks/usePorIdentificar'
 import { useHoy } from '@/hooks/useHoy'
 import { useGoals } from '@/hooks/useGoals'
 import { useGamification } from '@/hooks/useGamification'
@@ -111,6 +113,7 @@ export function Resumen() {
   // de la semana). Antes descargaba todo el historial en cada visita.
   const { data: recentTx } = useTransactions({ dateFrom: toKey(addDays(fromKey(hoy), -45)) })
   const { data: categories } = useCategories()
+  const porIdentificar = useConteoPorIdentificar(accounts)
   const { data: goals } = useGoals()
   const { data: gami, loading: gamiLoading, nextLevelXP, levelProgress } = useGamification()
   const { unreadCount } = useNotifications()
@@ -450,6 +453,18 @@ export function Resumen() {
 
       {/* ── Notificaciones push: una línea, sólo si se pueden activar ── */}
       {!estadoBase.necesitaReparar && <AvisoPush />}
+
+      {/* ── Movimientos sin categoría: una línea que lleva a resolverlos ── */}
+      {porIdentificar > 0 && (
+        <Link
+          to="/cuentas/identificar"
+          className="mx-4 mb-1 flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-tint px-3 text-[12.5px] font-semibold text-text"
+        >
+          <IconTags size={15} className="shrink-0 text-primary-deep" />
+          <span className="min-w-0 flex-1">{porIdentificar === 1 ? '1 movimiento' : `${porIdentificar} movimientos`} por identificar</span>
+          <span className="font-bold text-primary-deep">Ver</span>
+        </Link>
+      )}
 
       {/* ── Payday banner — only fires on payday ── */}
       <PaydayBanner onApply={() => openAddModal('ingreso')} />

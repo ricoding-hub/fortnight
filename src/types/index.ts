@@ -129,10 +129,16 @@ export interface Category {
   user_id: string
   name: string
   kind: CategoryKind
-  /** Tabler icon name. */
+  /** Clave de `ICONOS_CATEGORIA` (src/lib/categories.ts). */
   icon: string | null
   color: string | null
   created_at: string
+  /**
+   * La categoría de la que cuelga («Restaurantes» → «Comida»), un solo nivel.
+   * El reporte las ve por separado; el presupuesto suma la de abajo a la de
+   * arriba si no tiene su propia partida. Ausente antes de la migración 048.
+   */
+  padre_id?: string | null
 }
 
 export type LoanDirection = 'owed_to_me' | 'i_owe'

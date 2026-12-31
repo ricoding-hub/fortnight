@@ -13,6 +13,7 @@ import { BucketCard } from '@/components/BucketCard'
 import { Richeto } from '@/components/Richeto'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { PRESETS, planIntegrityPct, type BucketWithSpend } from '@/lib/plan'
+import { categoriaDePresupuesto } from '@/lib/categories'
 import { conCategoriaPorDefecto, enlacesPorCategoria } from '@/lib/recurringLink'
 import type { PlanPreset } from '@/types'
 
@@ -61,16 +62,21 @@ export function Presupuesto() {
   const categorySpend = useMemo(() => {
     const accountTypeMap = new Map(accounts.map((a) => [a.id, a.type]))
     const map = new Map<string, number>()
+    const porId = new Map(categories.map((c) => [c.id, c]))
+    const conPartida = new Set((data?.buckets ?? []).flatMap((b) => b.items.map((it) => it.category_id).filter((x): x is string => !!x)))
     for (const tx of txs) {
       if (tx.type === 'adjustment' || !tx.category_id) continue
       const accountType = accountTypeMap.get(tx.account_id)
       let expense = 0
       if (accountType === 'debit' && tx.amount < 0) expense = -tx.amount
       else if (accountType === 'credit' && tx.amount > 0) expense = tx.amount
-      if (expense > 0) map.set(tx.category_id, (map.get(tx.category_id) ?? 0) + expense)
+      if (expense > 0) {
+        const destino = categoriaDePresupuesto(tx.category_id, porId, conPartida)
+        map.set(destino, (map.get(destino) ?? 0) + expense)
+      }
     }
     return map
-  }, [txs, accounts])
+  }, [txs, accounts, categories, data])
 
   if (loading || !data) {
     return (
