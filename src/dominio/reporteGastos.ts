@@ -1,5 +1,5 @@
 import type { CicloTarjeta } from './cicloTarjeta.js'
-import { claveComercio, nombreComercio } from './comercios.js'
+import { claveComercio, emparejarPropios, nombreComercio } from './comercios.js'
 import { normalizarDescripcion } from './conciliacion.js'
 import { fromKey, lastDayOfMonth } from './fechas.js'
 import { clasificar } from './movimiento.js'
@@ -16,7 +16,9 @@ import type { Installment } from './tipos.js'
  *   · compras con tarjeta y salidas de débito; los reembolsos restan;
  *   · una compra a meses, por SU PLAN: la mensualidad que entró a cada corte o la
  *     compra completa, según se elija. Nunca también por su cargo.
- * Qué no: pagos de tarjeta, dinero entre cuentas propias y ajustes de saldo.
+ * Qué no: pagos de tarjeta, dinero entre cuentas propias y ajustes de saldo. Un
+ * pago importado desde débito que todavía no se une con su tarjeta tampoco, si el
+ * par es seguro: contarlo sumaría las compras dos veces.
  *
  * Funciones puras. Reglas de la carpeta en fechas.ts.
  */
@@ -100,6 +102,13 @@ export function partidasDeGasto(d: DatosReporte, msi: ModoMsi): Partida[] {
   for (const e of d.enlaces) enlacesDe.set(e.transaction_id, [...(enlacesDe.get(e.transaction_id) ?? []), e])
   const personasDe = (es: readonly Enlace[]) => [...new Set(es.map((e) => e.grupo_id ?? e.nombre ?? '').filter(Boolean))]
 
+  const porUnir = new Set(
+    emparejarPropios(d.movs, cuentas)
+      // Una compra y un depósito del mismo monto suelen ser casualidad: eso sí se cuenta.
+      .filter((p) => !p.dudoso && p.tipo !== 'disposicion')
+      .map((p) => p.salida.id),
+  )
+
   const out: Partida[] = []
   const cargoDePlan = new Map<string, MovReporte>()
   for (const m of d.movs) {
@@ -109,7 +118,7 @@ export function partidasDeGasto(d: DatosReporte, msi: ModoMsi): Partida[] {
       cargoDePlan.set(m.installment_id, m)
       continue
     }
-    if (fecha > d.hoy) continue
+    if (fecha > d.hoy || porUnir.has(m.id)) continue
     // La categoría distingue un reembolso (de gasto) de un pago viejo de tarjeta,
     // que se guardaba como ingreso («Salario») y no resta nada.
     const clase = clasificar(m, cuentas.get(m.account_id), m.category_id ? categorias.get(m.category_id) : null)
@@ -144,7 +153,8 @@ export function partidasDeGasto(d: DatosReporte, msi: ModoMsi): Partida[] {
     const comun = {
       categoria_id: p.category_id ?? cargo?.category_id ?? null,
       comercio: claveComercio(p.name),
-      nombre: p.name.trim() || 'Compra a meses',
+      // Inicio dibuja esto: un plan sin nombre no puede tumbar la pantalla.
+      nombre: (p.name ?? '').trim() || 'Compra a meses',
       cuenta_id: p.account_id,
       mov_id: cargo?.id ?? null,
       plan_id: p.id,

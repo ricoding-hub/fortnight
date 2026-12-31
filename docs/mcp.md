@@ -17,6 +17,7 @@ permite, registre información en su cuenta.
 |---|---|---|
 | 0 | OAuth, consentimiento, `mcp_conexiones`, `listar_cuentas` | 1.22.0 |
 | 0.5 | Escritura: `registrar_movimiento`, `actualizar_saldo`, `listar_categorias`; permiso en la base (045) | 1.23.0 |
+| 1c | Reporte: `resumen_de_gastos`, categoría de las compras a meses (050) | 1.27.0 |
 | 1b | Identificar gastos: `listar_por_identificar`, `clasificar_movimientos`, importar movimientos sueltos, unir entre cuentas (048) | 1.25.0 |
 | 1a | Estados de cuenta: importar (propuesta → confirmación → deshacer), MSI desde el estado, `buscar_movimientos`, `listar_msi`, idempotencia en `registrar_movimiento` (046) | 1.24.0 |
 | 1b | Resto de lectura y capturas de pantalla | — |
@@ -110,6 +111,7 @@ lectura, vuelve a conectar y elige Leer y registrar».
 | `deshacer_importacion` | Revierte todo lo que aplicó una propuesta (RPC `deshacer_propuesta`) | escritura |
 | `ver_propuesta` | Estado y resumen de una propuesta | lectura |
 | `listar_propuestas` | Importaciones recientes con su id y estado | lectura |
+| `resumen_de_gastos` | El reporte de «Gastos»: total, por categoría, por comercio y por mes | lectura |
 | `listar_por_identificar` | Movimientos sin categoría por comercio, con sugerencia, y pares entre cuentas propias | lectura |
 | `clasificar_movimientos` | Pone categoría, recuerda comercios y une pares. No cambia montos ni saldos | escritura |
 | `buscar_movimientos` | Movimientos por cuenta, fechas o texto, paginados (≤ 200) | lectura |
@@ -236,6 +238,21 @@ privada: el resto del grupo ve el gasto, no con qué movimiento se pagó.
 
 **`parcial: true`** importa movimientos sueltos sin crear un `card_statements`,
 sin ciclo y sin MSI. Sin saldo del banco se conserva el de Fortnight.
+
+## Reporte de gastos (v1.27)
+
+`src/dominio/reporteGastos.ts` hace las cuentas de la pestaña «Gastos» y de
+`resumen_de_gastos`, para que no puedan decir cifras distintas:
+
+- Cuentan las compras y salidas; los reembolsos restan. No cuentan los pagos de
+  tarjeta, el dinero entre cuentas propias ni los ajustes. Un pago desde débito que
+  aún no se une con su tarjeta tampoco, si el par es seguro.
+- Una compra a meses cuenta por su plan, por mensualidad (en el corte) o completa.
+  Su cargo nunca se suma aparte.
+- «Me toca» usa `parteReal`: descuenta lo que otros deben, también en cada
+  mensualidad.
+- `sin_detalle` va por cuenta y fuera del total. Un ajuste puede esconder un pago de
+  tarjeta o un depósito: sumarlo daría una cifra falsa.
 
 ## Decisión: `aud` y el hook (diferencia con la spec)
 

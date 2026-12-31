@@ -26,6 +26,8 @@ export interface Enlace {
   /** El nombre del gasto o de la persona, si se sabe. */
   nombre: string | null
   grupo_id: string | null
+  /** Con quién: la otra persona de una conexión, o el nombre del grupo. */
+  con?: string | null
 }
 
 type Fila = Record<string, unknown>
@@ -39,8 +41,20 @@ const num = (v: unknown) => {
 /** Lo que hay que pedirle a PostgREST para leer un enlace con su monto de hoy. */
 export const COLUMNAS_ENLACE =
   'id, transaction_id, expense_id, loan_id, loan_payment_id, settlement_id, ' +
-  'split_expenses(description, group_id, paid_by_member_id, split_expense_shares(member_id, amount)), ' +
+  'split_expenses(description, group_id, paid_by_member_id, split_expense_shares(member_id, amount), split_groups(name, split_members!group_id(id, name, left_at))), ' +
   'loans(name, amount), loan_payments(amount, loans(name)), split_settlements(amount, group_id)'
+
+/**
+ * En una conexión de dos, el grupo se llama como quien la creó quiso: lo que dice
+ * algo es el nombre de la otra persona, salvo que sea su propio «Yo».
+ */
+function conQuien(e: Fila): string | null {
+  const g = uno(e.split_groups)
+  if (!g) return null
+  const otros = ((g.split_members ?? []) as { id: string; name: string; left_at: string | null }[]).filter((m) => m.left_at == null && m.id !== e.paid_by_member_id)
+  if (otros.length !== 1) return (g.name as string) ?? null
+  return /^(yo|t[uú])$/i.test(otros[0].name.trim()) ? 'Tu contacto' : otros[0].name
+}
 
 /**
  * Una fila de movimiento_enlaces con sus datos. El monto se calcula cada vez: si
@@ -53,7 +67,7 @@ export function leerEnlace(f: Record<string, unknown>): Enlace | null {
     if (!e) return null
     const partes = (e.split_expense_shares ?? []) as { member_id: string; amount: unknown }[]
     const deOtros = partes.filter((p) => p.member_id !== e.paid_by_member_id).reduce((s, p) => s + num(p.amount), 0)
-    return { ...base, tipo: 'gasto', ref: String(f.expense_id), monto: r2(deOtros), nombre: (e.description as string) ?? null, grupo_id: (e.group_id as string) ?? null }
+    return { ...base, tipo: 'gasto', ref: String(f.expense_id), monto: r2(deOtros), nombre: (e.description as string) ?? null, grupo_id: (e.group_id as string) ?? null, con: conQuien(e) }
   }
   if (f.loan_id) {
     const l = uno(f.loans)

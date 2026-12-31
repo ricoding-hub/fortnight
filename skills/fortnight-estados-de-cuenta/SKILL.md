@@ -5,7 +5,7 @@ description: Importa estados de cuenta bancarios mexicanos y movimientos sueltos
 
 # Importar estados de cuenta a Fortnight
 
-Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tiene las herramientas `listar_cuentas`, `importar_estado_de_cuenta`, `confirmar_propuesta`, `deshacer_importacion`, `ver_propuesta`, `listar_propuestas`, `buscar_movimientos`, `listar_msi`, `listar_por_identificar` y `clasificar_movimientos`. Si no las ves, pide al usuario que conecte Fortnight en Ajustes → Conectores con permiso «Leer y registrar».
+Fortnight es la app de finanzas del usuario (México, MXN). Su conector MCP tiene las herramientas `listar_cuentas`, `importar_estado_de_cuenta`, `confirmar_propuesta`, `deshacer_importacion`, `ver_propuesta`, `listar_propuestas`, `buscar_movimientos`, `listar_msi`, `listar_por_identificar`, `clasificar_movimientos` y `resumen_de_gastos`. Si no las ves, pide al usuario que conecte Fortnight en Ajustes → Conectores con permiso «Leer y registrar».
 
 ## Reglas que no se negocian
 
@@ -51,7 +51,9 @@ No se guarda un estado de cuenta ni cambia el ciclo. Cuando llegue el estado com
 
 ## Identificar gastos
 
-Para «¿en qué se fueron mis gastos?», o al terminar una importación con `categorias.sin_categoria` mayor que 0:
+Para «¿cuánto gasté?» o «¿en qué se fueron mis gastos?» usa `resumen_de_gastos` (un mes, un rango o una categoría). Si trae `sin_detalle`, dilo: esas cuentas cambiaron sin movimientos que lo expliquen y falta importar su estado.
+
+Para ponerles categoría, o al terminar una importación con `categorias.sin_categoria` mayor que 0:
 
 1. `listar_por_identificar` devuelve los comercios sin categoría, de mayor a menor, con una sugerencia, y los pares entre cuentas propias.
 2. Muestra una tabla corta: comercio, cuántos, total y la categoría que propones. Lo que no reconozcas, pregúntalo; no adivines.

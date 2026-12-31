@@ -23,6 +23,7 @@ import { useSplitGroups } from '@/hooks/useSplitGroups'
 import { useTransactions } from '@/hooks/useTransactions'
 import { useCategories } from '@/hooks/useCategories'
 import { useConteoPorIdentificar } from '@/hooks/usePorIdentificar'
+import { ResumenGastos } from '@/components/gastos/ResumenGastos'
 import { useHoy } from '@/hooks/useHoy'
 import { useGoals } from '@/hooks/useGoals'
 import { useGamification } from '@/hooks/useGamification'
@@ -465,6 +466,9 @@ export function Resumen() {
           <span className="font-bold text-primary-deep">Ver</span>
         </Link>
       )}
+
+      {/* ── Lo que llevas gastado este mes ── */}
+      <ResumenGastos />
 
       {/* ── Payday banner — only fires on payday ── */}
       <PaydayBanner onApply={() => openAddModal('ingreso')} />

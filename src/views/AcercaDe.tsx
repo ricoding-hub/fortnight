@@ -152,9 +152,21 @@ export function AcercaDe() {
       <div className="px-4">
         <Card className="flex flex-col gap-3">
           <VersionRow
+            version="1.27.0"
+            date="31 dic 2026"
+            current
+            notes={[
+              'Nuevo reporte de gastos en Plan: cuánto llevas, en qué categorías y comercios, y cómo se compara con tu promedio',
+              'Todo se toca: un mes, una categoría o un comercio filtra lo demás, hasta llegar al movimiento',
+              '"Me toca" descuenta lo que otros te deben; "Pagué" es todo lo que salió',
+              'Puedes verlo por mes o por catorcena, y contar tus compras a meses por mensualidad o completas',
+              'Te dice qué cuentas cambiaron sin detalle, para que sepas cuál estado de cuenta falta',
+              'Pregúntale a Claude cuánto gastaste: usa las mismas cifras',
+            ]}
+          />
+          <VersionRow
             version="1.26.0"
             date="30 dic 2026"
-            current
             notes={[
               'Divide un cargo que ya tienes en dos toques: eliges con quién y si es mitad, todo u otro monto. No se crea otro movimiento ni cambian tus saldos',
               '"Por identificar" te pregunta por los restaurantes, viajes y Uber que quizá pagaste por varios',

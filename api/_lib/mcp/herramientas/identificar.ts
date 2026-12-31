@@ -9,6 +9,7 @@ import {
   claveComercio,
   type MovimientoDominio,
 } from '../../../../src/dominio/comercios.js'
+import { categoriaSugerida, nombreComparable } from '../../../../src/dominio/categorias.js'
 import { addDays, fromKey, toKey } from '../../../../src/dominio/fechas.js'
 import { COLUMNAS_ENLACE, leerEnlace, parteReal, type Enlace } from '../../../../src/dominio/sugerencias.js'
 import { siNo } from '../esquemas.js'
@@ -34,7 +35,7 @@ export async function reglasDe(sb: SupabaseClient): Promise<Map<string, string>>
 }
 
 /** movimiento → lo que de él es de otros. Sin la migración 049, nada. */
-async function enlacesDe(sb: SupabaseClient): Promise<Map<string, Enlace[]>> {
+export async function enlacesDe(sb: SupabaseClient): Promise<Map<string, Enlace[]>> {
   const r = await sb.from('movimiento_enlaces').select(COLUMNAS_ENLACE).range(0, 1999)
   if (r.error) {
     if (FALTA_TABLA.includes(String(r.error.code))) return new Map()
@@ -237,7 +238,11 @@ export async function clasificarMovimientos(sb: SupabaseClient, userId: string, 
 
   const creadas: string[] = []
   for (const nombre of faltantes) {
-    const r = await sb.from('categories').insert({ user_id: userId, name: nombre, kind: 'variable' }).select('id, name, kind').single()
+    // Las sugeridas nacen completas, como en la app: color, ícono y de cuál son parte.
+    const s = categoriaSugerida(nombre)
+    const padre = s?.padre ? categorias.find((c) => nombreComparable(c.name) === nombreComparable(s.padre!)) : undefined
+    const fila = { user_id: userId, name: s?.name ?? nombre, kind: s?.kind ?? 'variable', ...(s ? { icon: s.icon, color: s.color } : {}), ...(padre ? { padre_id: padre.id } : {}) }
+    const r = await sb.from('categories').insert(fila).select('id, name, kind').single()
     if (r.error) falla(`crear la categoría «${nombre}»`, r.error)
     categorias.push(r.data as { id: string; name: string; kind: string })
     creadas.push(nombre)

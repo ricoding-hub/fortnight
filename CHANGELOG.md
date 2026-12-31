@@ -17,6 +17,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.27.0] — 2026-12-31
+
+Saber en qué se va el dinero, fase 3: el reporte.
+
+### Added
+- **Gastos**, la primera pestaña de Plan: barras por mes apiladas por categoría, el
+  total contra tu promedio, y listas por categoría, comercio y movimiento. Todo se
+  toca y filtra lo demás; los filtros viven en la dirección.
+- «Me toca» (descuenta lo que otros te deben) o «Pagué».
+- Filtros por cuenta, categoría, persona y texto. Preferencias que se recuerdan:
+  mes o periodo de pago, 3, 6 o 12 meses, compras a meses por mensualidad o
+  completas, y juntar cada categoría con la que la contiene.
+- **Dinero sin detalle**: qué cuentas cambiaron sólo con ajustes. Aparte del total.
+- Resumen del mes en Inicio.
+- MCP: `resumen_de_gastos`, con las mismas cuentas que la app
+  (`src/dominio/reporteGastos.ts`).
+- Migración 050: `installments.category_id`, para las compras a meses sin cargo.
+  Diagnóstico v50.
+
+### Changed
+- Los colores de categoría son otros: los anteriores no se distinguían con
+  daltonismo. Una categoría que ya tiene color lo conserva.
+- `clasificar_movimientos` crea las categorías sugeridas con su color, su ícono y de
+  cuál son parte.
+- Plan abre en Gastos.
+
+---
+
 ## [1.26.0] — 2026-12-30
 
 Saber en qué se va el dinero, fase 2: dividir y prestar desde el movimiento.

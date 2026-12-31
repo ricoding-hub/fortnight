@@ -232,6 +232,8 @@ describe('reglas del MCP', () => {
     }
     recorrer('api/_lib/mcp')
     for (const a of archivos) expect(readFileSync(a, 'utf8'), a).not.toMatch(/SERVICE_ROLE|service_role|crearAdmin|requireUser/)
+    // Las herramientas eligen columnas (docs/mcp.md): una columna nueva no se expone sola.
+    for (const a of archivos) expect(readFileSync(a, 'utf8'), a).not.toMatch(/select\(\s*['"`]\*/)
   })
 })
 
@@ -321,6 +323,7 @@ describe('herramientas de escritura', () => {
       'listar_por_identificar',
       'listar_propuestas',
       'registrar_movimiento',
+      'resumen_de_gastos',
       'ver_propuesta',
     ])
     expect(por.importar_estado_de_cuenta.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false })

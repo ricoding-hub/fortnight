@@ -51,6 +51,13 @@ describe('qué cuenta como gasto', () => {
     )
     expect(p.map((x) => x.pague)).toEqual([50, 200])
   })
+  it('un pago desde débito que aún no se une con su tarjeta no es un gasto; una compra que coincide con un depósito, sí', () => {
+    const pago = [mov('deb', -1200, '2026-11-01', 'PAGO TDC'), mov('tar', -1200, '2026-11-02', 'SU PAGO')]
+    expect(partidasDeGasto(datos({ movs: pago }), 'mensualidad')).toEqual([])
+    // Con dos candidatos no es seguro: se cuenta hasta que alguien decida.
+    expect(partidasDeGasto(datos({ movs: [...pago, mov('deb', -1200, '2026-11-02', 'RENTA')] }), 'mensualidad')).toHaveLength(2)
+    expect(partidasDeGasto(datos({ movs: [mov('tar', 500, '2026-11-01', 'TIENDA'), mov('deb', 500, '2026-11-01', 'SPEI RECIBIDO')] }), 'mensualidad')).toHaveLength(1)
+  })
   it('un pago viejo de tarjeta guardado como «Salario» no es un reembolso', () => {
     expect(partidasDeGasto(datos({ movs: [mov('tar', -5000, '2026-11-01', 'Pago', { category_id: 'suel' })] }), 'mensualidad')).toEqual([])
   })
@@ -76,6 +83,9 @@ describe('compras a meses', () => {
     const p = partidasDeGasto(datos({ planes: [plan({ category_id: 'com' })] }), 'mensualidad')
     expect(p).toHaveLength(2)
     expect(p[0]).toMatchObject({ categoria_id: 'com', mov_id: null, plan_id: 'p1' })
+  })
+  it('un plan sin nombre no rompe el reporte', () => {
+    expect(partidasDeGasto(datos({ planes: [plan({ name: undefined as unknown as string })] }), 'completa')[0].nombre).toBe('Compra a meses')
   })
   it('la categoría del plan gana sobre la de su cargo', () => {
     expect(partidasDeGasto(datos({ planes: [plan({ category_id: 'com' })], movs: [cargo] }), 'completa')[0].categoria_id).toBe('com')

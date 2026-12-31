@@ -129,7 +129,7 @@ export function CategoriaForm({ categorias, editando, onCrear, onActualizar, onC
                 aria-label={`Color ${i + 1}`}
                 aria-pressed={color === c}
                 onClick={() => setColor(c)}
-                className="grid h-11 w-11 place-items-center rounded-full text-white"
+                className={clsx('grid h-11 w-11 place-items-center rounded-full text-white', color === c && 'ring-2 ring-text ring-offset-2')}
                 style={{ backgroundColor: c }}
               >
                 {color === c && <IconCheck size={18} stroke={2.5} />}
